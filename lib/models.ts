@@ -1,0 +1,253 @@
+import mongoose, { Schema, model, models } from "mongoose";
+import { tenantPlugin } from "./tenant";
+
+const opts = { timestamps: true } as const;
+const make = (name: string, schema: Schema, scoped = true) => {
+  if (scoped) {
+    if (!schema.path("tenantId")) schema.add({ tenantId: { type: Schema.Types.ObjectId, index: true } });
+    schema.plugin(tenantPlugin);
+  }
+  return models[name] || model(name, schema);
+};
+
+const tenantSchema = new Schema({
+  name: String, slug: { type: String, unique: true }, kind: { type: String, default: "teacher" },
+  plan: { type: String, default: "trial" },
+  limits: { students: { type: Number, default: 50 }, courses: { type: Number, default: 3 }, storageGb: { type: Number, default: 5 } },
+  status: { type: String, default: "trial" }, theme: { type: String, default: "noor" },
+  site: { published: Boolean, sections: Schema.Types.Mixed, content: Schema.Types.Mixed, brandColor: String },
+}, opts);
+
+const userSchema = new Schema({
+  tenantId: { type: Schema.Types.ObjectId, ref: "Tenant", index: true },
+  role: { type: String, enum: ["teacher", "student", "parent", "platform_admin"], required: true },
+  name: String, phone: { type: String, index: true }, email: { type: String, index: true },
+  passwordHash: String, studentId: Schema.Types.ObjectId, parentId: Schema.Types.ObjectId,
+  active: { type: Boolean, default: true },
+}, opts);
+
+const courseSchema = new Schema({
+  title: String, subtitle: String, grade: String, subject: String,
+  price: { type: Number, default: 0 }, published: { type: Boolean, default: false },
+  chapters: [{ title: String, order: Number }],
+  units: [{ title: String, order: Number, chapterId: Schema.Types.ObjectId, drip: { type: String, default: "sequential" }, unlockAt: Date }],
+  lessons: [{ title: String, order: Number, unitId: Schema.Types.ObjectId, kind: { type: String, default: "video" },
+    durationSec: { type: Number, default: 0 }, published: { type: Boolean, default: false }, free: Boolean, videoKey: String, content: String,
+    checkpoints: [{ atSec: Number, question: String, choices: [String], answer: Number }] }],
+}, opts);
+courseSchema.index({ tenantId: 1, published: 1 });
+
+const studentSchema = new Schema({
+  name: String, phone: String, email: String, grade: String, xp: { type: Number, default: 0 },
+  paid: { type: Boolean, default: false }, lastSeenAt: Date,
+}, opts);
+
+const parentSchema = new Schema({
+  name: String, phone: String, email: String, digestEnabled: { type: Boolean, default: true },
+  messages: [{ from: String, text: String, at: Date, read: Boolean }],
+}, opts);
+
+const parentLinkSchema = new Schema({
+  parentId: { type: Schema.Types.ObjectId, ref: "Parent" }, studentId: { type: Schema.Types.ObjectId, ref: "Student" },
+  code: { type: String, unique: true },
+}, opts);
+
+const attachmentSchema = new Schema({
+  scope: { type: String, enum: ["lesson", "unit", "chapter"] }, scopeId: Schema.Types.ObjectId,
+  kind: { type: String, enum: ["pdf", "doc", "image"] }, title: String, sizeMb: Number, key: String,
+}, opts);
+
+const examSchema = new Schema({
+  courseId: Schema.Types.ObjectId, scope: { type: String, enum: ["lesson", "unit", "chapter"], default: "lesson" },
+  scopeId: Schema.Types.ObjectId, title: String, durationMin: { type: Number, default: 20 },
+  published: { type: Boolean, default: false }, version: { type: Number, default: 1 },
+  shuffle: { type: Boolean, default: false }, tabSwitchBlock: { type: Boolean, default: true },
+  questions: [{ type: { type: String, enum: ["mcq", "tf", "essay"] }, text: String, choices: [String], answer: Number, points: { type: Number, default: 1 } }],
+}, opts);
+
+const attemptSchema = new Schema({
+  examId: Schema.Types.ObjectId, studentId: Schema.Types.ObjectId, examVersion: Number,
+  answers: [{ qIndex: Number, value: Schema.Types.Mixed }],
+  score: Number, maxScore: Number, gradedAt: Date, status: { type: String, default: "graded" },
+  startedAt: Date, deadlineAt: Date, submittedAt: Date, late: { type: Boolean, default: false }, tabSwitches: { type: Number, default: 0 },
+}, opts);
+attemptSchema.index({ tenantId: 1, examId: 1, studentId: 1 });
+
+const enrollmentSchema = new Schema({
+  studentId: Schema.Types.ObjectId, courseId: Schema.Types.ObjectId,
+  completedLessons: [Schema.Types.ObjectId], progressPct: { type: Number, default: 0 }, paid: { type: Boolean, default: false },
+  installments: [{ n: Number, amount: Number, dueAt: Date, paidAt: Date, status: { type: String, enum: ["due", "paid"], default: "due" } }],
+  paidTotal: { type: Number, default: 0 }, totalPrice: Number,
+}, opts);
+enrollmentSchema.index({ tenantId: 1, studentId: 1, courseId: 1 }, { unique: true });
+
+const paymentSchema = new Schema({
+  studentId: Schema.Types.ObjectId, courseId: Schema.Types.ObjectId, amount: Number,
+  method: { type: String, enum: ["fawry", "vodafone", "instapay", "card", "voucher"] },
+  status: { type: String, enum: ["pending", "paid", "failed", "refunded"], default: "pending" },
+  reference: String, idempotencyKey: { type: String, unique: true, sparse: true },
+}, opts);
+
+const invoiceSchema = new Schema({
+  studentId: Schema.Types.ObjectId, title: String, amount: Number,
+  status: { type: String, enum: ["paid", "open"], default: "open" }, issuedAt: { type: Date, default: Date.now },
+}, opts);
+
+const voucherSchema = new Schema({
+  code: { type: String, unique: true }, courseId: Schema.Types.ObjectId, value: Number,
+  used: { type: Boolean, default: false }, usedBy: Schema.Types.ObjectId,
+}, opts);
+
+const watchSchema = new Schema({
+  studentId: Schema.Types.ObjectId, lessonId: Schema.Types.ObjectId,
+  positionSec: Number, watchedSec: Number, completed: Boolean, at: { type: Date, default: Date.now },
+}, opts);
+watchSchema.index({ tenantId: 1, lessonId: 1 });
+
+const reportSchema = new Schema({
+  studentId: Schema.Types.ObjectId, parentId: Schema.Types.ObjectId,
+  channel: { type: String, default: "inapp" }, body: String, sentAt: Date,
+}, opts);
+
+const assignmentSchema = new Schema({
+  courseId: Schema.Types.ObjectId,
+  scope: { type: String, enum: ["lesson", "unit"], default: "lesson" },
+  scopeId: Schema.Types.ObjectId,
+  title: String, instructions: String, dueAt: Date, maxMark: { type: Number, default: 10 },
+}, opts);
+
+const submissionSchema = new Schema({
+  assignmentId: Schema.Types.ObjectId, studentId: Schema.Types.ObjectId,
+  images: [String], submittedAt: { type: Date, default: Date.now },
+  late: { type: Boolean, default: false },
+  mark: Number, comment: String, gradedAt: Date,
+  autoGrade: { marks: [Number], confidence: Number, model: String, mode: String, at: Date },
+  status: { type: String, enum: ["pending", "graded"], default: "pending" },
+}, opts);
+submissionSchema.index({ tenantId: 1, assignmentId: 1, studentId: 1 }, { unique: true });
+
+const questionSchema = new Schema({
+  subject: String, grade: String, lessonId: Schema.Types.ObjectId, courseId: Schema.Types.ObjectId,
+  difficulty: { type: String, enum: ["easy", "medium", "hard"], default: "medium" },
+  type: { type: String, enum: ["mcq", "tf", "essay"], default: "mcq" },
+  text: String, choices: [String], answer: Number, points: { type: Number, default: 1 },
+  tags: [String], source: { type: String, default: "manual" },
+}, opts);
+questionSchema.index({ tenantId: 1, subject: 1, grade: 1, difficulty: 1 });
+
+const couponSchema = new Schema({
+  code: { type: String, unique: true },
+  type: { type: String, enum: ["percent", "fixed"], default: "percent" },
+  value: Number, cap: Number, expiresAt: Date,
+  usageLimit: { type: Number, default: 100 }, usedCount: { type: Number, default: 0 },
+  scope: { type: String, enum: ["course", "all"], default: "all" },
+  courseId: Schema.Types.ObjectId, active: { type: Boolean, default: true },
+}, opts);
+
+const chunkSchema = new Schema({
+  courseId: Schema.Types.ObjectId, unitId: Schema.Types.ObjectId, lessonId: Schema.Types.ObjectId,
+  ord: Number, text: String, source: { type: String, default: "lesson" }, tokens: Number,
+  embedding: [Number], embeddingModel: String,
+}, opts);
+chunkSchema.index({ tenantId: 1, lessonId: 1 });
+chunkSchema.index({ tenantId: 1, courseId: 1 });
+
+const tutorSchema = new Schema({
+  studentId: Schema.Types.ObjectId, courseId: Schema.Types.ObjectId, lessonId: Schema.Types.ObjectId,
+  question: String, answer: String,
+  citations: [{ lessonId: Schema.Types.ObjectId, title: String, snippet: String }],
+  answered: Boolean, escalated: Boolean, mode: String, provider: String,
+  tokensIn: Number, tokensOut: Number, at: { type: Date, default: Date.now },
+}, opts);
+tutorSchema.index({ tenantId: 1, at: -1 });
+tutorSchema.index({ tenantId: 1, lessonId: 1 });
+
+const usageSchema = new Schema({
+  month: String, questions: { type: Number, default: 0 },
+  tokensIn: { type: Number, default: 0 }, tokensOut: { type: Number, default: 0 },
+  capQuestions: { type: Number, default: 2000 },
+}, opts);
+usageSchema.index({ tenantId: 1, month: 1 }, { unique: true });
+
+const ledgerSchema = new Schema({
+  type: { type: String, enum: ["sale", "commission", "payout", "refund", "adjustment"] },
+  amount: Number, currency: { type: String, default: "EGP" },
+  refKind: String, refId: Schema.Types.ObjectId,
+  note: String, at: { type: Date, default: Date.now },
+}, opts);
+ledgerSchema.index({ tenantId: 1, at: -1 });
+
+const payoutSchema = new Schema({
+  amount: Number, status: { type: String, enum: ["requested", "approved", "paid", "rejected"], default: "requested" },
+  requestedAt: { type: Date, default: Date.now }, decidedAt: Date, decidedBy: Schema.Types.ObjectId,
+  note: String, destination: { type: String, default: "not_configured" },
+}, opts);
+
+const groupSchema = new Schema({
+  courseId: Schema.Types.ObjectId, name: String, studentIds: [Schema.Types.ObjectId], note: String,
+}, opts);
+
+const certSchema = new Schema({
+  studentId: Schema.Types.ObjectId, courseId: Schema.Types.ObjectId,
+  serial: { type: String, unique: true }, issuedAt: { type: Date, default: Date.now },
+  progressAtIssue: Number, title: String,
+}, opts);
+
+const slotSchema = new Schema({
+  courseId: Schema.Types.ObjectId, groupId: Schema.Types.ObjectId, title: String,
+  day: { type: Number, min: 0, max: 6 }, startMin: Number, endMin: Number, room: String,
+}, opts);
+slotSchema.index({ tenantId: 1, day: 1, startMin: 1 });
+
+const referralSchema = new Schema({
+  code: { type: String, unique: true }, ownerStudentId: Schema.Types.ObjectId,
+  kind: { type: String, enum: ["percent", "credit"], default: "credit" },
+  value: Number, courseId: Schema.Types.ObjectId, usedBy: [Schema.Types.ObjectId],
+  limit: { type: Number, default: 50 }, active: { type: Boolean, default: true },
+}, opts);
+
+const bookingSchema = new Schema({
+  courseId: Schema.Types.ObjectId, studentId: Schema.Types.ObjectId, teacherNote: String,
+  date: String, startMin: Number, endMin: Number, price: Number,
+  status: { type: String, enum: ["requested", "confirmed", "paid", "cancelled"], default: "requested" },
+}, opts);
+
+const sessionSchema = new Schema({
+  userId: Schema.Types.ObjectId, jti: String, ua: String, ip: String,
+  at: { type: Date, default: Date.now }, revokedAt: Date,
+}, opts);
+sessionSchema.index({ tenantId: 1, userId: 1, at: -1 });
+
+export const M = {
+  Tenant: make("Tenant", tenantSchema, false),
+  User: make("User", userSchema),
+  Course: make("Course", courseSchema),
+  Student: make("Student", studentSchema),
+  Parent: make("Parent", parentSchema),
+  ParentLink: make("ParentLink", parentLinkSchema),
+  Attachment: make("Attachment", attachmentSchema),
+  Exam: make("Exam", examSchema),
+  ExamAttempt: make("ExamAttempt", attemptSchema),
+  Enrollment: make("Enrollment", enrollmentSchema),
+  Payment: make("Payment", paymentSchema),
+  Invoice: make("Invoice", invoiceSchema),
+  Voucher: make("Voucher", voucherSchema),
+  WatchEvent: make("WatchEvent", watchSchema),
+  Report: make("Report", reportSchema),
+  Assignment: make("Assignment", assignmentSchema),
+  Submission: make("Submission", submissionSchema),
+  Question: make("Question", questionSchema),
+  Coupon: make("Coupon", couponSchema),
+  Chunk: make("Chunk", chunkSchema),
+  TutorQuestion: make("TutorQuestion", tutorSchema),
+  Usage: make("Usage", usageSchema),
+  LedgerEntry: make("LedgerEntry", ledgerSchema),
+  Payout: make("Payout", payoutSchema),
+  Group: make("Group", groupSchema),
+  Certificate: make("Certificate", certSchema),
+  Slot: make("Slot", slotSchema),
+  Referral: make("Referral", referralSchema),
+  Booking: make("Booking", bookingSchema),
+  Session: make("Session", sessionSchema),
+};
+export { mongoose, models };

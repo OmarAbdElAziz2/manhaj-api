@@ -1,0 +1,187 @@
+import { M } from "./models";
+import { inTenant, ok, err, needRole, type Ctx } from "./api-core";
+import { recordSale } from "./money";
+
+const studentOf = async (ctx: Ctx) => {
+  const u = await M.User.findById(ctx.user!.userId).lean() as any;
+  return u?.studentId;
+};
+
+/* ----------------------------- الواجبات ----------------------------- */
+export async function assignments(ctx: Ctx) {
+  return inTenant(ctx, async () => {
+    const u = ctx.user!;
+    if (u.role === "teacher") {
+      const list = await M.Assignment.find({}).lean();
+      const subs = await M.Submission.find({}).lean();
+      const students = await M.Student.find({}).lean();
+      return ok({ assignments: list, submissions: subs, students });
+    }
+    const sid = await studentOf(ctx);
+    const list = await M.Assignment.find({}).lean();
+    const subs = await M.Submission.find({ studentId: sid }).lean();
+    return ok({ assignments: list, submissions: subs });
+  });
+}
+
+export async function createAssignment(ctx: Ctx) {
+  return inTenant(ctx, async () => {
+    if (!needRole(ctx, "teacher")) return err("FORBIDDEN", 403);
+    const { courseId, scope, scopeId, title, instructions, dueAt, maxMark } = ctx.body;
+    const course = await M.Course.findById(courseId);
+    if (!course) return err("COURSE_NOT_FOUND", 404);
+    const valid = scope === "lesson"
+      ? course.lessons.some((l: any) => String(l._id) === String(scopeId))
+      : course.units.some((x: any) => String(x._id) === String(scopeId));
+    if (!valid) return err("SCOPE_NOT_IN_COURSE", 409);
+    const a = await M.Assignment.create({ courseId, scope, scopeId, title, instructions, dueAt: dueAt ? new Date(dueAt) : null, maxMark: maxMark ?? 10 });
+    return ok({ assignment: a }, 201);
+  });
+}
+
+/** الطالب يرفع صور ورقته — التأخير بيتحسب من الموعد */
+export async function submitAssignment(ctx: Ctx, id: string) {
+  return inTenant(ctx, async () => {
+    if (!needRole(ctx, "student")) return err("FORBIDDEN", 403);
+    const a = await M.Assignment.findById(id);
+    if (!a) return err("NOT_FOUND", 404);
+    const sid = await studentOf(ctx);
+    const late = !!(a.dueAt && Date.now() > new Date(a.dueAt).getTime());
+    const sub = await M.Submission.findOneAndUpdate(
+      { assignmentId: id, studentId: sid },
+      { $set: { images: ctx.body.images ?? [], submittedAt: new Date(), late, status: "pending" }, $setOnInsert: { assignmentId: id, studentId: sid } },
+      { upsert: true, new: true });
+    return ok({ submission: sub });
+  });
+}
+
+export async function gradeSubmission(ctx: Ctx, id: string) {
+  return inTenant(ctx, async () => {
+    if (!needRole(ctx, "teacher")) return err("FORBIDDEN", 403);
+    const s = await M.Submission.findById(id);
+    if (!s) return err("NOT_FOUND", 404);
+    s.mark = ctx.body.mark; s.comment = ctx.body.comment ?? ""; s.gradedAt = new Date(); s.status = "graded";
+    await s.save();
+    return ok({ submission: s });
+  });
+}
+
+/* ----------------------------- بنك الأسئلة ---------------------------- */
+export async function questions(ctx: Ctx) {
+  return inTenant(ctx, async () => {
+    const q: any = {};
+    if (ctx.query.get("subject")) q.subject = ctx.query.get("subject");
+    if (ctx.query.get("grade")) q.grade = ctx.query.get("grade");
+    if (ctx.query.get("lessonId")) q.lessonId = ctx.query.get("lessonId");
+    if (ctx.query.get("difficulty")) q.difficulty = ctx.query.get("difficulty");
+    const items = await M.Question.find(q).lean();
+    return ok({ questions: items });
+  });
+}
+
+export async function addQuestion(ctx: Ctx) {
+  return inTenant(ctx, async () => {
+    if (!needRole(ctx, "teacher")) return err("FORBIDDEN", 403);
+    const q = await M.Question.create({ ...ctx.body, source: ctx.body.source ?? "manual" });
+    return ok({ question: q }, 201);
+  });
+}
+
+/** بناء امتحان من البنك */
+export async function examFromBank(ctx: Ctx, examId: string) {
+  return inTenant(ctx, async () => {
+    if (!needRole(ctx, "teacher")) return err("FORBIDDEN", 403);
+    const exam = await M.Exam.findById(examId);
+    if (!exam) return err("NOT_FOUND", 404);
+    if (exam.published) return err("EXAM_LOCKED_BUMP_VERSION", 409);
+    const picked = await M.Question.find({ _id: { $in: ctx.body.questionIds ?? [] } }).lean() as any[];
+    if (!picked.length) return err("NO_QUESTIONS", 400);
+    exam.questions.push(...picked.map((q) => ({ type: q.type, text: q.text, choices: q.choices, answer: q.answer, points: q.points })) as any);
+    await exam.save();
+    return ok({ exam, added: picked.length });
+  });
+}
+
+/* ------------------------------- الكوبونات ---------------------------- */
+export async function coupons(ctx: Ctx) {
+  return inTenant(ctx, async () => {
+    const list = await M.Coupon.find({}).lean();
+    return ok({ coupons: list });
+  });
+}
+
+export async function createCoupon(ctx: Ctx) {
+  return inTenant(ctx, async () => {
+    if (!needRole(ctx, "teacher")) return err("FORBIDDEN", 403);
+    const c = await M.Coupon.create({ ...ctx.body, usedCount: 0 });
+    return ok({ coupon: c }, 201);
+  });
+}
+
+/** الحساب على السيرفر: نسبة مع سقف، أو مبلغ ثابت، مع تحقق الانتهاء والحد */
+export async function redeemCoupon(ctx: Ctx) {
+  return inTenant(ctx, async () => {
+    if (!needRole(ctx, "student")) return err("FORBIDDEN", 403);
+    const { code, courseId } = ctx.body;
+    const course = await M.Course.findById(courseId);
+    if (!course) return err("COURSE_NOT_FOUND", 404);
+    const c = await M.Coupon.findOne({ code, active: true });
+    if (!c) return err("COUPON_INVALID", 404);
+    if (c.expiresAt && Date.now() > new Date(c.expiresAt).getTime()) return err("COUPON_EXPIRED", 409);
+    if (c.usedCount >= c.usageLimit) return err("COUPON_LIMIT_REACHED", 409);
+    if (c.scope === "course" && String(c.courseId) !== String(courseId)) return err("COUPON_WRONG_COURSE", 409);
+    let discount = c.type === "percent" ? Math.round((course.price * c.value) / 100) : c.value;
+    if (c.type === "percent" && c.cap) discount = Math.min(discount, c.cap);
+    const final = Math.max(0, course.price - discount);
+    c.usedCount += 1; await c.save();
+    const sid = await studentOf(ctx);
+    const payment = await M.Payment.create({ studentId: sid, courseId, amount: final, method: "voucher", status: "paid", reference: `CPN-${code}`, idempotencyKey: `cpn-${code}-${sid}-${Date.now()}` });
+    await M.Invoice.create({ studentId: sid, title: `اشتراك بخصم ${discount} ج`, amount: final, status: "paid" });
+    await M.Enrollment.findOneAndUpdate({ studentId: sid, courseId }, { $set: { paid: true, paidTotal: final, totalPrice: course.price }, $setOnInsert: { progressPct: 0, completedLessons: [] } }, { upsert: true });
+    await recordSale(ctx.user!.tenantId!, payment._id, final, "بيع بخصم");
+    return ok({ discount, final, payment });
+  });
+}
+
+/* ------------------------------- التقسيط ----------------------------- */
+export async function createInstallments(ctx: Ctx, courseId: string) {
+  return inTenant(ctx, async () => {
+    if (!needRole(ctx, "student")) return err("FORBIDDEN", 403);
+    const course = await M.Course.findById(courseId);
+    if (!course) return err("COURSE_NOT_FOUND", 404);
+    const parts = Math.min(3, Math.max(1, Number(ctx.body.parts) || 3));
+    const sid = await studentOf(ctx);
+    const base = Math.floor((course.price / parts) * 100) / 100;
+    const installments = Array.from({ length: parts }, (_, i) => ({
+      n: i + 1,
+      amount: i === parts - 1 ? Math.round((course.price - base * (parts - 1)) * 100) / 100 : base,
+      dueAt: new Date(Date.now() + i * 30 * 864e5),
+      status: "due" as const,
+    }));
+    const enr = await M.Enrollment.findOneAndUpdate(
+      { studentId: sid, courseId },
+      { $set: { installments, totalPrice: course.price, paid: false }, $setOnInsert: { progressPct: 0, completedLessons: [], paidTotal: 0 } },
+      { upsert: true, new: true });
+    return ok({ enrollment: enr, installments });
+  });
+}
+
+export async function payInstallment(ctx: Ctx, enrollmentId: string) {
+  return inTenant(ctx, async () => {
+    const enr = await M.Enrollment.findById(enrollmentId);
+    if (!enr) return err("NOT_FOUND", 404);
+    const u = ctx.user!;
+    const sid = u.role === "student" ? await studentOf(ctx) : ctx.body.studentId;
+    if (u.role === "student" && String(enr.studentId) !== String(sid)) return err("FORBIDDEN", 403);
+    const next = enr.installments.find((i: any) => i.status === "due");
+    if (!next) return err("ALL_PAID", 409);
+    next.status = "paid"; next.paidAt = new Date();
+    enr.paidTotal = (enr.paidTotal || 0) + next.amount;
+    enr.paid = enr.installments.every((i: any) => i.status === "paid");
+    await enr.save();
+    await M.Payment.create({ studentId: enr.studentId, courseId: enr.courseId, amount: next.amount, method: "instapay", status: "paid", reference: `INST-${next.n}`, idempotencyKey: `inst-${enr._id}-${next.n}` });
+    await M.Invoice.create({ studentId: enr.studentId, title: `قسط ${next.n} من ${enr.installments.length}`, amount: next.amount, status: "paid" });
+    await recordSale(ctx.user!.tenantId!, enr._id, next.amount, `قسط ${next.n}`);
+    return ok({ enrollment: enr, paidPart: next.n, fullyPaid: enr.paid });
+  });
+}

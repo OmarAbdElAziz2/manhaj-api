@@ -1,0 +1,229 @@
+import { M } from "./models";
+import { inTenant, ok, err, needRole, type Ctx } from "./api-core";
+import { recordSale } from "./money";
+
+export async function listExams(ctx: Ctx) {
+  return inTenant(ctx, async () => {
+    const courseId = ctx.query.get("courseId");
+    const exams = await M.Exam.find(courseId ? { courseId } : {}).lean();
+    const attempts = await M.ExamAttempt.find({}).lean();
+    return ok({ exams, attempts });
+  });
+}
+
+export async function createExam(ctx: Ctx) {
+  return inTenant(ctx, async () => {
+    if (!needRole(ctx, "teacher")) return err("FORBIDDEN", 403);
+    const { courseId, scope, scopeId, title, questions, durationMin } = ctx.body;
+    if (!["lesson", "unit", "chapter"].includes(scope)) return err("INVALID_SCOPE");
+    const course = await M.Course.findById(courseId);
+    if (!course) return err("COURSE_NOT_FOUND", 404);
+    const valid =
+      scope === "lesson" ? course.lessons.some((l: any) => String(l._id) === String(scopeId)) :
+      scope === "unit" ? course.units.some((u: any) => String(u._id) === String(scopeId)) :
+      course.chapters.some((ch: any) => String(ch._id) === String(scopeId));
+    if (!valid) return err("SCOPE_NOT_IN_COURSE", 409);
+    const exam = await M.Exam.create({ courseId, scope, scopeId, title, questions: questions ?? [], durationMin: durationMin ?? 20, shuffle: !!ctx.body.shuffle, tabSwitchBlock: ctx.body.tabSwitchBlock !== false });
+    return ok({ exam }, 201);
+  });
+}
+
+export async function publishExam(ctx: Ctx, id: string) {
+  return inTenant(ctx, async () => {
+    if (!needRole(ctx, "teacher")) return err("FORBIDDEN", 403);
+    const exam = await M.Exam.findById(id);
+    if (!exam) return err("NOT_FOUND", 404);
+    const bump = !!ctx.body.newVersion;
+    if (exam.published && bump) { exam.version += 1; exam.published = false; await exam.save(); return ok({ exam, bumped: true }); }
+    exam.published = true; await exam.save();
+    return ok({ exam });
+  });
+}
+
+export async function submitAttempt(ctx: Ctx, examId: string) {
+  return inTenant(ctx, async () => {
+    const u = ctx.user!;
+    if (u.role !== "student") return err("FORBIDDEN", 403);
+    const exam = await M.Exam.findById(examId);
+    if (!exam || !exam.published) return err("EXAM_NOT_AVAILABLE", 404);
+    const student = await M.User.findById(u.userId).lean() as any;
+    const answers: any[] = ctx.body.answers ?? [];
+    let score = 0, maxScore = 0, essayPending = 0;
+    exam.questions.forEach((q: any, i: number) => {
+      maxScore += q.points ?? 1;
+      if (q.type === "essay") { essayPending += 1; return; }
+      const a = answers.find((x: any) => Number(x.qIndex) === i);
+      if (a && Number(a.value) === Number(q.answer)) score += q.points ?? 1;
+    });
+    const attempt = await M.ExamAttempt.create({
+      examId: exam._id, studentId: student.studentId, examVersion: exam.version,
+      answers, score, maxScore, gradedAt: new Date(), status: essayPending ? "pending_review" : "graded",
+    });
+    return ok({ attempt, score, maxScore, essayPending });
+  });
+}
+
+export async function watch(ctx: Ctx) {
+  return inTenant(ctx, async () => {
+    const u = ctx.user!;
+    if (u.role !== "student") return err("FORBIDDEN", 403);
+    const user = await M.User.findById(u.userId).lean() as any;
+    const { lessonId, positionSec, watchedSec, completed } = ctx.body;
+    await M.WatchEvent.create({ studentId: user.studentId, lessonId, positionSec, watchedSec, completed: !!completed });
+    if (completed) {
+      const course = await M.Course.findOne({ "lessons._id": lessonId });
+      if (course) {
+        const lesson = (course.lessons as any).id(lessonId);
+        const unit = (course.units as any).id(lesson.unitId);
+        const enr = await M.Enrollment.findOne({ studentId: user.studentId, courseId: course._id });
+        if (enr) {
+          if (!enr.completedLessons.some((x: any) => String(x) === String(lessonId))) enr.completedLessons.push(lessonId);
+          const unitLessons = (course.lessons as any).filter((l: any) => String(l.unitId) === String(lesson.unitId));
+          const doneInUnit = unitLessons.filter((l: any) => enr.completedLessons.some((x: any) => String(x) === String(l._id))).length;
+          enr.progressPct = Math.round((enr.completedLessons.length / Math.max(1, course.lessons.length)) * 100);
+          await enr.save();
+          return ok({ progressPct: enr.progressPct, unitDone: doneInUnit, unitTotal: unitLessons.length, unit: unit?.title });
+        }
+      }
+    }
+    return ok({ recorded: true });
+  });
+}
+
+export async function analytics(ctx: Ctx, scope: string, id: string) {
+  return inTenant(ctx, async () => {
+    if (!needRole(ctx, "teacher")) return err("FORBIDDEN", 403);
+    const course = await M.Course.findById(id).lean() as any;
+    if (!course) return err("NOT_FOUND", 404);
+    const events = await M.WatchEvent.find({}).lean() as any[];
+    const byLesson = new Map<string, any[]>();
+    events.forEach((e) => {
+      const k = String(e.lessonId);
+      byLesson.set(k, [...(byLesson.get(k) ?? []), e]);
+    });
+    const lessonStats = (course.lessons as any[]).map((l) => {
+      const evs = byLesson.get(String(l._id)) ?? [];
+      const dur = l.durationSec || 1;
+      const unique = new Set(evs.map((e) => String(e.studentId))).size;
+      const total = evs.reduce((n, e) => n + (e.watchedSec || 0), 0);
+      const avg = evs.length ? Math.round((evs.reduce((n, e) => n + Math.min(1, (e.watchedSec || 0) / dur), 0) / evs.length) * 100) : 0;
+      const buckets = Array.from({ length: 10 }, (_, i) => evs.filter((e) => (e.watchedSec || 0) / dur > i / 10).length);
+      const pct = buckets.map((b) => (evs.length ? Math.round((b / evs.length) * 100) : 0));
+      let dropAt = 0, dropVal = 0;
+      for (let i = 1; i < pct.length; i++) if (pct[i - 1] - pct[i] > dropVal) { dropVal = pct[i - 1] - pct[i]; dropAt = i; }
+      const secAt = Math.round((dropAt * dur) / 10);
+      return {
+        lessonId: String(l._id), title: l.title, unitId: String(l.unitId),
+        views: evs.length, uniqueViewers: unique, totalWatchMin: Math.round(total / 60), avgCompletion: avg,
+        dropAtLabel: `${Math.floor(secAt / 60)}:${String(secAt % 60).padStart(2, "0")}`, dropPercent: dropVal, curve: pct,
+      };
+    });
+    const rollup = (course.chapters as any[]).map((ch) => {
+      const units = (course.units as any[]).filter((u) => String(u.chapterId) === String(ch._id)).map((u) => {
+        const ls = lessonStats.filter((s) => s.unitId === String(u._id));
+        return { unitId: String(u._id), title: u.title, views: ls.reduce((n, s) => n + s.views, 0), avg: ls.length ? Math.round(ls.reduce((n, s) => n + s.avgCompletion, 0) / ls.length) : 0 };
+      });
+      return { chapterId: String(ch._id), title: ch.title, views: units.reduce((n, u) => n + u.views, 0), avg: units.length ? Math.round(units.reduce((n, u) => n + u.avg, 0) / units.length) : 0, units };
+    });
+    const attempts = await M.ExamAttempt.find({}).lean();
+    const exams = await M.Exam.find({ courseId: id }).lean();
+    const examStats = exams.map((e: any) => {
+      const list = attempts.filter((a: any) => String(a.examId) === String(e._id));
+      return { examId: String(e._id), title: e.title, scope: e.scope, attempts: list.length, avg: list.length ? Math.round(list.reduce((n: number, a: any) => n + (a.score / Math.max(1, a.maxScore)) * 100, 0) / list.length) : 0 };
+    });
+    const payments = await M.Payment.find({ status: "paid" }).lean() as any[];
+    return ok({ lessonStats, rollup, examStats, revenue: payments.reduce((n, p) => n + (p.amount || 0), 0) });
+  });
+}
+
+export async function paymentIntent(ctx: Ctx) {
+  return inTenant(ctx, async () => {
+    const u = ctx.user!;
+    const { courseId, method } = ctx.body;
+    const course = await M.Course.findById(courseId);
+    if (!course) return err("COURSE_NOT_FOUND", 404);
+    const user = await M.User.findById(u.userId).lean() as any;
+    const key = `${u.tenantId}:${user.studentId}:${courseId}:${Date.now()}`;
+    const payment = await M.Payment.create({ studentId: user.studentId, courseId, amount: course.price, method, status: "pending", reference: `SIM-${Date.now()}`, idempotencyKey: key });
+    return ok({ payment, note: "محاكاة: التحصيل الحقيقي بيتفعّل بمفاتيح التاجر عبر adapter" });
+  });
+}
+
+export async function confirmPayment(ctx: Ctx) {
+  return inTenant(ctx, async () => {
+    if (!needRole(ctx, "teacher", "platform_admin")) return err("FORBIDDEN", 403);
+    const p = await M.Payment.findById(ctx.body.paymentId);
+    if (!p) return err("NOT_FOUND", 404);
+    if (p.status === "paid") return ok({ already: true });
+    p.status = "paid"; await p.save();
+    await M.Invoice.create({ studentId: p.studentId, title: "اشتراك كورس", amount: p.amount, status: "paid" });
+    await M.Enrollment.findOneAndUpdate(
+      { studentId: p.studentId, courseId: p.courseId },
+      { $set: { paid: true }, $setOnInsert: { progressPct: 0, completedLessons: [] } },
+      { upsert: true });
+    const money = await recordSale(ctx.user!.tenantId!, p._id, p.amount, "بيع كورس");
+    return ok({ payment: p, wallet: { net: money.net / 100, commission: money.commission / 100 } });
+  });
+}
+
+export async function redeemVoucher(ctx: Ctx) {
+  return inTenant(ctx, async () => {
+    const u = ctx.user!;
+    const user = await M.User.findById(u.userId).lean() as any;
+    const v = await M.Voucher.findOneAndUpdate({ code: ctx.body.code, used: false }, { $set: { used: true, usedBy: user.studentId } }, { new: true });
+    if (!v) return err("VOUCHER_INVALID_OR_USED", 409);
+    await M.Invoice.create({ studentId: user.studentId, title: `كوبون ${v.code}`, amount: v.value, status: "paid" });
+    await M.Enrollment.findOneAndUpdate({ studentId: user.studentId, courseId: v.courseId },
+      { $set: { paid: true }, $setOnInsert: { progressPct: 0, completedLessons: [] } }, { upsert: true });
+    return ok({ voucher: v, courseId: v.courseId });
+  });
+}
+
+export async function parentsAction(action: string, ctx: Ctx) {
+  return inTenant(ctx, async () => {
+    const u = ctx.user!;
+    if (action === "code") {
+      if (!needRole(ctx, "teacher")) return err("FORBIDDEN", 403);
+      const code = `PRT-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
+      const link = await M.ParentLink.create({ studentId: ctx.body.studentId, code });
+      return ok({ code: link.code });
+    }
+    if (action === "children") {
+      if (u.role !== "parent") return err("FORBIDDEN", 403);
+      const user = await M.User.findById(u.userId).lean() as any;
+      const links = await M.ParentLink.find({ parentId: user.parentId }).lean() as any[];
+      const ids = links.map((l) => l.studentId);
+      const children = await M.Student.find({ _id: { $in: ids } }).lean();
+      const enrollments = await M.Enrollment.find({ studentId: { $in: ids } }).lean();
+      const attempts = await M.ExamAttempt.find({ studentId: { $in: ids } }).lean();
+      const invoices = await M.Invoice.find({ studentId: { $in: ids } }).lean();
+      return ok({ children, enrollments, attempts, invoices });
+    }
+    if (action === "report") {
+      if (!needRole(ctx, "teacher")) return err("FORBIDDEN", 403);
+      const { studentId, body, channel } = ctx.body;
+      const link = await M.ParentLink.findOne({ studentId }).lean() as any;
+      if (!link) return err("NO_PARENT_LINKED", 409);
+      await M.Parent.updateOne({ _id: link.parentId }, { $push: { messages: { from: "teacher", text: body, at: new Date(), read: false } } });
+      const rep = await M.Report.create({ studentId, parentId: link.parentId, channel: channel ?? "inapp", body, sentAt: new Date() });
+      return ok({ report: rep });
+    }
+    return err("UNKNOWN_PARENT_ACTION", 404);
+  });
+}
+
+export async function adminOverview(ctx: Ctx) {
+  await inTenant(ctx, async () => null);
+  if (!ctx.user || ctx.user.role !== "platform_admin") return err("FORBIDDEN", 403);
+  return inTenant(ctx, async () => {
+    const tenants = await M.Tenant.find({}).lean() as any[];
+    const out = [];
+    for (const t of tenants) {
+      const students = await M.Student.countDocuments({ tenantId: t._id });
+      const courses = await M.Course.countDocuments({ tenantId: t._id });
+      const paid = await M.Payment.find({ tenantId: t._id, status: "paid" }).lean() as any[];
+      out.push({ tenant: t, students, courses, revenue: paid.reduce((n, p) => n + p.amount, 0) });
+    }
+    return ok({ tenants: out });
+  });
+}

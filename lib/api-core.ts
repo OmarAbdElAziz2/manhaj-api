@@ -1,0 +1,263 @@
+import { M } from "./models";
+import { runAs, currentCtx, type TenantCtx } from "./tenant";
+import { hashPassword, verifyPassword, signSession, sessionFromCookies, setSessionCookie, clearSessionCookie, readSession } from "./auth";
+import { connect } from "./db";
+
+export type Ctx = { body: any; params: string[]; query: URLSearchParams; user?: TenantCtx; tenantId?: string };
+export const ok = (data: any, status = 200) => Response.json({ ok: true, ...data }, { status });
+export const err = (code: string, status = 400, extra: any = {}) => Response.json({ ok: false, error: code, ...extra }, { status });
+
+const asCtx = (u: any): TenantCtx => ({ tenantId: u.tid, userId: u.uid, role: u.role });
+
+const SESSION_LIMITS: Record<string, number> = { student: 2, teacher: 3, parent: 2, platform_admin: 5 };
+
+/** حماية مشاركة الحساب: الأجهزة المتزامنة محدودة، والأقدم بيخرج */
+export async function openSession(uid: string, tid: string | null, role: any, ua = "") {
+  const cap = SESSION_LIMITS[role] ?? 2;
+  const active = await runAs({ tenantId: tid, userId: uid, role: "platform_admin" }, () => M.Session.find({ userId: uid, revokedAt: null }).sort({ at: -1 }).lean()) as any[];
+  if (active.length >= cap) {
+    await runAs({ tenantId: tid, userId: uid, role: "platform_admin" }, () => M.Session.updateMany({ _id: { $in: active.slice(cap - 1).map((x: any) => x._id) } }, { $set: { revokedAt: new Date() } }));
+  }
+  const token = signSession({ uid, tid, role });
+  const payload = readSession(token)!;
+  await runAs({ tenantId: tid, userId: uid, role: "platform_admin" }, () => M.Session.create({ tenantId: tid, userId: uid, jti: payload.jti, ua, at: new Date() }));
+  setSessionCookie(token);
+  return token;
+}
+
+export async function requireUser() {
+  const s = sessionFromCookies();
+  if (!s) return null;
+  if (s.jti) {
+    const rec = await runAs({ tenantId: s.tid, userId: s.uid, role: "platform_admin" }, () => M.Session.findOne({ jti: s.jti }).lean()) as any;
+    if (rec?.revokedAt) return null;
+  }
+  return s;
+}
+
+export async function inTenant<T>(ctx: Ctx, fn: () => Promise<T>) {
+  await connect();
+  const u = await requireUser();
+  if (!u) return err("UNAUTHENTICATED", 401);
+  ctx.user = asCtx(u);
+  const out = await runAs(ctx.user, fn);
+  return out;
+}
+
+export const needRole = (ctx: Ctx, ...roles: string[]) =>
+  ctx.user && (roles.length === 0 || roles.includes(ctx.user.role));
+
+export async function authAction(action: string, ctx: Ctx) {
+  await connect();
+  if (action === "signup") {
+    const { role, name, phone, email, password, tenantSlug, code } = ctx.body;
+    if (role === "platform_admin") {
+      const key = process.env.ADMIN_SETUP_KEY;
+      if (!key || ctx.body.setupKey !== key) return err("ADMIN_SETUP_REQUIRED", 403);
+      const u = await runAs({ tenantId: null, userId: "boot", role: "platform_admin" }, () =>
+        M.User.create({ role: "platform_admin", name, email, passwordHash: hashPassword(password) }));
+      const token = await openSession(String(u._id), null, "platform_admin");
+      return ok({ userId: String(u._id), role: "platform_admin", token });
+    }
+    if (!name || !password || password.length < 6) return err("INVALID_INPUT");
+    if (role === "teacher") {
+      if (!tenantSlug) return err("TENANT_SLUG_REQUIRED");
+      const tenant = await runAs({ tenantId: null, userId: "signup", role: "platform_admin" }, () =>
+        M.Tenant.create({ name: ctx.body.academyName || name, slug: tenantSlug, plan: "trial" }));
+      const u = await runAs({ tenantId: String(tenant._id), userId: "signup", role: "platform_admin" }, () =>
+        M.User.create({ tenantId: tenant._id, role: "teacher", name, phone, email, passwordHash: hashPassword(password) }));
+      const token = await openSession(String(u._id), String(tenant._id), "teacher");
+      return ok({ tenantId: String(tenant._id), userId: String(u._id), role: "teacher", token });
+    }
+
+    if (!tenantSlug) return err("TENANT_REQUIRED");
+    const tenant = await runAs({ tenantId: null, userId: "signup", role: "platform_admin" }, () => M.Tenant.findOne({ slug: tenantSlug }));
+    if (!tenant) return err("TENANT_NOT_FOUND", 404);
+    const tid = String(tenant._id);
+    if (role === "parent") {
+      const link = await runAs({ tenantId: tid, userId: "signup", role: "platform_admin" }, () => M.ParentLink.findOne({ code }));
+      if (!link) return err("INVALID_PARENT_CODE", 403);
+      const parent = await runAs({ tenantId: tid, userId: "signup", role: "platform_admin" }, () =>
+        M.Parent.create({ tenantId: tid, name, phone, email }));
+      await runAs({ tenantId: tid, userId: "signup", role: "platform_admin" }, () => M.ParentLink.updateOne({ _id: link._id }, { parentId: parent._id }));
+      const u = await runAs({ tenantId: tid, userId: "signup", role: "platform_admin" }, () =>
+        M.User.create({ tenantId: tid, role: "parent", name, phone, email, passwordHash: hashPassword(password), parentId: parent._id }));
+      const token = await openSession(String(u._id), tid, "parent");
+      return ok({ tenantId: tid, userId: String(u._id), role: "parent", token });
+    }
+    const student = await runAs({ tenantId: tid, userId: "signup", role: "platform_admin" }, () =>
+      M.Student.create({ tenantId: tid, name, phone, email }));
+    const u = await runAs({ tenantId: tid, userId: "signup", role: "platform_admin" }, () =>
+      M.User.create({ tenantId: tid, role: "student", name, phone, email, passwordHash: hashPassword(password), studentId: student._id }));
+    const token = await openSession(String(u._id), tid, "student");
+    return ok({ tenantId: tid, userId: String(u._id), studentId: String(student._id), role: "student", token });
+  }
+
+  if (action === "login") {
+    const { email, password, tenantSlug } = ctx.body;
+    let tid: string | null = null;
+    if (tenantSlug) {
+      const t = await runAs({ tenantId: null, userId: "login", role: "platform_admin" }, () => M.Tenant.findOne({ slug: tenantSlug }));
+      if (!t) return err("TENANT_NOT_FOUND", 404);
+      tid = String(t._id);
+    }
+    const user = await runAs({ tenantId: tid, userId: "login", role: "platform_admin" }, () =>
+      M.User.findOne({ email }).select("+passwordHash"));
+    if (!user || !verifyPassword(password, user.passwordHash)) return err("INVALID_CREDENTIALS", 401);
+    if (tid && String(user.tenantId) !== tid) return err("WRONG_TENANT", 403);
+    const token = await openSession(String(user._id), String(user.tenantId), user.role);
+    return ok({ userId: String(user._id), tenantId: String(user.tenantId), role: user.role, token });
+  }
+
+  if (action === "logout") { clearSessionCookie(); return ok({}); }
+  if (action === "me") {
+    const s = await requireUser();
+    if (!s) return err("UNAUTHENTICATED", 401);
+    return ok({ session: s });
+  }
+  return err("UNKNOWN_AUTH_ACTION", 404);
+}
+
+export async function listCourses(ctx: Ctx) {
+  return inTenant(ctx, async () => {
+    const u = ctx.user!;
+    if (u.role === "teacher" || u.role === "platform_admin") {
+      const items = await M.Course.find({}).lean();
+      return ok({ courses: items });
+    }
+    if (u.role === "student") {
+      const enr = await M.Enrollment.find({}).lean();
+      const ids = enr.map((e: any) => e.courseId);
+      const items = await M.Course.find({ _id: { $in: ids }, published: true }).lean();
+      return ok({ courses: items, enrollments: enr });
+    }
+    return ok({ courses: [] });
+  });
+}
+
+export async function createCourse(ctx: Ctx) {
+  return inTenant(ctx, async () => {
+    if (!needRole(ctx, "teacher")) return err("FORBIDDEN", 403);
+    const tenant = await M.Tenant.findById(ctx.user!.tenantId);
+    const count = await M.Course.countDocuments({});
+    if (tenant && count >= tenant.limits.courses) return err("PLAN_LIMIT_COURSES", 402, { limit: tenant.limits.courses });
+    const c = await M.Course.create({ ...ctx.body, chapters: [], units: [], lessons: [] });
+    return ok({ course: c }, 201);
+  });
+}
+
+export async function getCourse(ctx: Ctx, id: string) {
+  return inTenant(ctx, async () => {
+    const c = await M.Course.findById(id).lean();
+    if (!c) return err("COURSE_NOT_FOUND_OR_FOREIGN", 404);
+    const u = ctx.user!;
+    if (u.role === "student" || u.role === "parent") {
+      const enr = await M.Enrollment.findOne({ courseId: id }).lean() as any;
+      const entitled = !!enr && (enr.paid === true || (enr.paidTotal ?? 0) > 0);
+      if (!entitled) {
+        // معاينة مجانية: الدروس المعلّمة free بس، والباقي مقفول
+        const preview = { ...c, lessons: (c as any).lessons.filter((l: any) => l.free === true) };
+        const exams = await M.Exam.find({ courseId: id, scope: "lesson" }).lean();
+        return ok({ course: preview, exams: [], files: [], preview: true, enrolled: false });
+      }
+    }
+    const exams = await M.Exam.find({ courseId: id }).lean();
+    const files = await M.Attachment.find({}).lean();
+    return ok({ course: c, exams, files });
+  });
+}
+
+export async function treeOp(ctx: Ctx, courseId: string) {
+  return inTenant(ctx, async () => {
+    if (!needRole(ctx, "teacher")) return err("FORBIDDEN", 403);
+    const c = await M.Course.findById(courseId);
+    if (!c) return err("NOT_FOUND", 404);
+    const { op, level, id, title, parentId, direction } = ctx.body;
+
+    const arr = (lvl: string) => (lvl === "chapter" ? c.chapters : lvl === "unit" ? c.units : c.lessons);
+
+    if (op === "add") {
+      if (level === "chapter") c.chapters.push({ title, order: c.chapters.length + 1 } as any);
+      if (level === "unit") {
+        if (!c.chapters.length) return err("CHAPTER_REQUIRED");
+        c.units.push({ title, order: c.units.length + 1, chapterId: parentId || c.chapters[0]._id, drip: "sequential" } as any);
+      }
+      if (level === "lesson") {
+        if (!c.units.length) return err("UNIT_REQUIRED");
+        c.lessons.push({ title, order: c.lessons.length + 1, unitId: parentId, kind: "video", published: false, durationSec: 0 } as any);
+      }
+      await c.save();
+      return ok({ course: c });
+    }
+
+    if (op === "rename") {
+      const item: any = (arr(level) as any).id(id);
+      if (!item) return err("ITEM_NOT_FOUND", 404);
+      item.title = title; await c.save(); return ok({ course: c });
+    }
+
+    if (op === "move") {
+      const list: any[] = arr(level) as any;
+      const i = list.findIndex((x: any) => String(x._id) === String(id));
+      const j = direction === "up" ? i - 1 : i + 1;
+      if (i < 0 || j < 0 || j >= list.length) return err("CANNOT_MOVE", 409);
+      [list[i], list[j]] = [list[j], list[i]];
+      list.forEach((x: any, k: number) => (x.order = k + 1));
+      await c.save(); return ok({ course: c });
+    }
+
+    if (op === "moveTo") {
+      const u: any = (c.units as any).id(id);
+      if (!u) return err("ITEM_NOT_FOUND", 404);
+      u.chapterId = parentId; await c.save(); return ok({ course: c });
+    }
+
+    if (op === "delete") {
+      if (level === "lesson") {
+        const l: any = (c.lessons as any).id(id);
+        if (!l) return err("ITEM_NOT_FOUND", 404);
+        (c.lessons as any).pull(id);
+        await M.Exam.deleteMany({ scope: "lesson", scopeId: id });
+        await M.Attachment.deleteMany({ scope: "lesson", scopeId: id });
+        await M.WatchEvent.deleteMany({ lessonId: id });
+      }
+      if (level === "unit") {
+        const u: any = (c.units as any).id(id);
+        if (!u) return err("ITEM_NOT_FOUND", 404);
+        const lessonIds = (c.lessons as any).filter((l: any) => String(l.unitId) === String(id)).map((l: any) => l._id);
+        (c.lessons as any).pull(...lessonIds);
+        (c.units as any).pull(id);
+        await M.Exam.deleteMany({ scope: "unit", scopeId: id });
+        await M.Attachment.deleteMany({ scope: "unit", scopeId: id });
+      }
+      if (level === "chapter") {
+        const ch: any = (c.chapters as any).id(id);
+        if (!ch) return err("ITEM_NOT_FOUND", 404);
+        const unitsInChapter = (c.units as any).filter((u: any) => String(u.chapterId) === String(id));
+        if (unitsInChapter.length) {
+          const target = (c.chapters as any).find((x: any) => String(x._id) !== String(id));
+          if (!target) return err("LAST_CHAPTER", 409, { hint: "انقل الوحدات لباب تاني أو احذفهم" });
+          unitsInChapter.forEach((u: any) => (u.chapterId = target._id));
+        }
+        (c.chapters as any).pull(id);
+        await M.Exam.deleteMany({ scope: "chapter", scopeId: id });
+        await M.Attachment.deleteMany({ scope: "chapter", scopeId: id });
+      }
+      await c.save();
+      return ok({ course: c });
+    }
+
+    if (op === "setContent") {
+      const l: any = (c.lessons as any).id(id);
+      if (!l) return err("ITEM_NOT_FOUND", 404);
+      l.content = String(ctx.body.content || ""); await c.save(); return ok({ course: c });
+    }
+
+    if (op === "publishLesson") {
+      const l: any = (c.lessons as any).id(id);
+      if (!l) return err("ITEM_NOT_FOUND", 404);
+      l.published = !!ctx.body.published; await c.save(); return ok({ course: c });
+    }
+    return err("UNKNOWN_OP", 400);
+  });
+}
