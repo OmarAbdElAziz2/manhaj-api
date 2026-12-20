@@ -1,7 +1,7 @@
-import { authAction, listCourses, createCourse, getCourse, treeOp, updateTenant, getTenant, listStudents, enroll, listInvoices, getLesson, getStudent, ok, err } from "@/lib/api-core";
+import { authAction, listCourses, createCourse, getCourse, treeOp, updateTenant, getTenant, listStudents, enroll, listInvoices, getLesson, getStudent, getMyProfile, ok, err } from "@/lib/api-core";
 import { runIsolationTest } from "@/lib/selftest";
 import { listContests, createContest, getContest, enterContest, submitContest, contestResults, publicContests } from "@/lib/contests";
-import { gradeSheet, acceptAutoGrade, publicCourse, publicCourses } from "@/lib/api-vision";
+import { gradeSheet, acceptAutoGrade, publicCourse, publicCourses, publicTeacher } from "@/lib/api-vision";
 import { sessions, revokeSession, lessonCheckpoints, setCheckpoints, answerCheckpoint } from "@/lib/api-session";
 import { startAttempt, tabSwitch, submitTimed, bookings, createBooking, payBooking } from "@/lib/api-exams2";
 import { groups, createGroup, addMembers, issueCertificate, certificates, schedule, addSlot, checkSlot, referrals, createReferral, redeemReferral } from "@/lib/api-teaching";
@@ -98,9 +98,11 @@ async function handle(req: Request, method: string) {
     if (a === "contests" && b && c === "results") return await contestResults(ctx, b);
     if (a === "contests" && b) return await getContest(ctx, b);
     if (a === "public" && b === "contests") return await publicContests(ctx);
+    if (a === "public" && b === "teacher") return await publicTeacher(ctx);
     if (a === "invoices" && !b) return await listInvoices(ctx);
     if (a === "lessons" && b) return await getLesson(ctx, b);
     if (a === "students" && b) return await getStudent(ctx, b);
+    if (a === "profile") return await getMyProfile(ctx);
     if (a === "enrollments" && !b) return await enroll(ctx);
     if (a === "enrollments" && b && c === "pay-installment") return await payInstallment(ctx, b);
     if (a === "admin" && b === "overview") return await adminOverview(ctx);

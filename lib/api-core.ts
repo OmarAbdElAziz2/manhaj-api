@@ -427,3 +427,32 @@ export async function getStudent(ctx: Ctx, id: string) {
     });
   });
 }
+
+/** ملفي أنا: مستواي ونتايجه ومسابقاتي وشهاداتي (طالب) أو أبنائي (ولي أمر) */
+export async function getMyProfile(ctx: Ctx) {
+  return inTenant(ctx, async () => {
+    const u = ctx.user!;
+    const sids = await myStudentIds(u);
+    if (!sids.length) return ok({ profile: null, attempts: [], contests: [], certificates: [], invoices: [] });
+    const student: any = await (M.Student as any).findById(sids[0]).lean();
+    const attempts: any[] = await M.ExamAttempt.find({ studentId: { $in: sids } }).lean() as any[];
+    const entries: any[] = await M.ContestEntry.find({ studentId: { $in: sids } }).lean() as any[];
+    const contests: any[] = await M.Contest.find({ _id: { $in: entries.map((e) => e.contestId) } }).lean() as any[];
+    const certs: any[] = await M.Certificate.find({ studentId: { $in: sids } }).lean() as any[];
+    const invoices: any[] = await M.Invoice.find({ studentId: { $in: sids } }).sort({ createdAt: -1 }).lean() as any[];
+    const xp = student?.xp ?? 0;
+    const level = Math.max(1, Math.floor(xp / 500) + 1);
+    const submitted = attempts.filter((a) => a.submittedAt);
+    const avg = submitted.length ? Math.round(submitted.reduce((n, a) => n + (a.score || 0), 0) / submitted.length) : 0;
+    return ok({
+      profile: { id: String(student?._id ?? ""), name: student?.name ?? "", grade: student?.grade ?? "", xp, level, nextLevelXp: level * 500, avgScore: avg },
+      attempts: attempts.map((a) => ({ score: a.score ?? 0, maxScore: a.maxScore ?? 0, submitted: !!a.submittedAt })),
+      contests: entries.map((e) => {
+        const c = contests.find((x) => String(x._id) === String(e.contestId));
+        return { title: c?.title ?? "مسابقة", score: e.score, total: e.total, submitted: !!e.submittedAt };
+      }),
+      certificates: certs.map((c) => ({ title: c.title, code: c.code ?? c.serial ?? "" })),
+      invoices: invoices.map((i) => ({ title: i.title, amount: i.amount, status: i.status })),
+    });
+  });
+}

@@ -120,3 +120,35 @@ export async function publicCourses(ctx: Ctx) {
     });
   });
 }
+
+/** صفحة المدرس العامة: بياناته، كورساته، مسابقاته، وأرقامه الحقيقية */
+export async function publicTeacher(ctx: Ctx) {
+  await connect();
+  const admin = { tenantId: null, userId: "public", role: "platform_admin" as const };
+  const slug = ctx.query.get("tenant") || "";
+  if (!slug) return err("TENANT_REQUIRED", 400);
+  const t: any = await runAs(admin, () => (M.Tenant as any).findOne({ slug }).lean());
+  if (!t) return err("TENANT_NOT_FOUND", 404);
+  const tenantId = String(t._id);
+  return runAs({ tenantId, userId: "public", role: "student" }, async () => {
+    const courses: any[] = await M.Course.find({ published: true }).lean() as any[];
+    const contests: any[] = await M.Contest.find({ published: { $ne: false } }).sort({ startsAt: -1 }).lean() as any[];
+    const students = await M.Student.countDocuments({});
+    return ok({
+      tenant: {
+        slug: t.slug, name: t.name, kind: t.kind ?? "teacher", theme: t.theme,
+        site: t.site?.published ? { content: t.site.content ?? null, brandColor: t.site.brandColor ?? null } : null,
+      },
+      stats: { courses: courses.length, students, contests: contests.length },
+      courses: courses.map((c) => ({
+        id: c._id, title: c.title, subtitle: c.subtitle, price: c.price, grade: c.grade,
+        lessons: (c.lessons ?? []).length, freeLessons: (c.lessons ?? []).filter((l: any) => l.free).length,
+      })),
+      contests: contests.map((c) => ({
+        id: String(c._id), title: c.title, description: c.description, prize: c.prize,
+        startsAt: c.startsAt, endsAt: c.endsAt, durationMin: c.durationMin,
+        questionsCount: (c.questions ?? []).length,
+      })),
+    });
+  });
+}
