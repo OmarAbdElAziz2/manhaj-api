@@ -475,3 +475,58 @@ export async function fixPaidTotals(ctx: Ctx) {
     return ok({ checked: enrs.length, fixed: broken.length });
   });
 }
+
+/** تنظيف بيانات الاختبار (platform_admin): مستخدمين وطلاب ومستأجرين بالاسم، وتحويلات معلّقة */
+export async function cleanupTestData(ctx: Ctx) {
+  return inTenant(ctx, async () => {
+    if (!needRole(ctx, "platform_admin")) return err("FORBIDDEN", 403);
+    const emails: string[] = Array.isArray(ctx.body.emails) ? ctx.body.emails : [];
+    const slugs: string[] = Array.isArray(ctx.body.slugs) ? ctx.body.slugs : [];
+    const resetPayouts = ctx.body.resetPayouts === true;
+    const out: any = { users: 0, students: 0, tenants: 0, enrollments: 0, attempts: 0, entries: 0, invoices: 0, payments: 0, parents: 0, payouts: 0 };
+
+    const users: any[] = emails.length ? await M.User.find({ email: { $in: emails } }).lean() as any[] : [];
+    const studentIds = users.map((u) => u.studentId).filter(Boolean);
+    const parentIds = users.map((u) => u.parentId).filter(Boolean);
+    if (studentIds.length) {
+      out.enrollments += (await M.Enrollment.deleteMany({ studentId: { $in: studentIds } })).deletedCount;
+      out.attempts += (await M.ExamAttempt.deleteMany({ studentId: { $in: studentIds } })).deletedCount;
+      out.entries += (await M.ContestEntry.deleteMany({ studentId: { $in: studentIds } })).deletedCount;
+      out.invoices += (await M.Invoice.deleteMany({ studentId: { $in: studentIds } })).deletedCount;
+      out.payments += (await M.Payment.deleteMany({ studentId: { $in: studentIds } })).deletedCount;
+      out.students += (await (M.Student as any).deleteMany({ _id: { $in: studentIds } })).deletedCount;
+    }
+    if (parentIds.length) {
+      await M.ParentLink.deleteMany({ parentId: { $in: parentIds } });
+      out.parents += (await (M.Parent as any).deleteMany({ _id: { $in: parentIds } })).deletedCount;
+    }
+    if (users.length) {
+      await M.Session.deleteMany({ userId: { $in: users.map((u) => u._id) } });
+      out.users += (await M.User.deleteMany({ _id: { $in: users.map((u) => u._id) } })).deletedCount;
+    }
+
+    for (const slug of slugs) {
+      const t: any = await (M.Tenant as any).findOne({ slug }).lean();
+      if (!t) continue;
+      const tid = String(t._id);
+      const scoped: [string, any][] = [
+        ["Enrollment", M.Enrollment], ["ExamAttempt", M.ExamAttempt], ["ContestEntry", M.ContestEntry],
+        ["Contest", M.Contest], ["Invoice", M.Invoice], ["Payment", M.Payment], ["Course", M.Course],
+        ["Student", M.Student], ["User", M.User], ["Session", M.Session], ["Certificate", M.Certificate],
+        ["Payout", M.Payout], ["ParentLink", M.ParentLink], ["Parent", M.Parent],
+      ];
+      for (const [, model] of scoped) {
+        if (!model) continue;
+        try { await (model as any).deleteMany({ tenantId: t._id }); } catch {}
+      }
+      await (M.Tenant as any).deleteOne({ _id: t._id });
+      out.tenants += 1;
+      out.deletedTenant = slug;
+    }
+
+    if (resetPayouts) {
+      out.payouts += (await (M.Payout as any).deleteMany({ status: { $in: ["pending", "requested"] } })).deletedCount;
+    }
+    return ok(out);
+  });
+}
