@@ -150,6 +150,8 @@ export async function submitContest(ctx: Ctx, id: string) {
 export async function contestResults(ctx: Ctx, id: string) {
   return inTenant(ctx, async () => {
     if (!needRole(ctx, "teacher", "platform_admin")) return err("FORBIDDEN", 403);
+    const c = await M.Contest.findById(id).lean();
+    if (!c) return err("CONTEST_NOT_FOUND", 404);
     const entries: any[] = await M.ContestEntry.find({ contestId: id }).sort({ score: -1, submittedAt: 1 }).lean() as any[];
     return ok({
       results: entries.map((e, i) => ({
