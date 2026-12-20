@@ -105,7 +105,14 @@ export async function publicCourses(ctx: Ctx) {
   return runAs({ tenantId, userId: "public", role: "student" }, async () => {
     const items: any[] = await M.Course.find({ published: true }).lean() as any[];
     return ok({
-      tenant: { slug: t.slug, name: t.name, theme: t.theme },
+      tenant: {
+        slug: t.slug, name: t.name, theme: t.theme, kind: t.kind ?? "teacher",
+        brandColor: t.site?.brandColor ?? null,
+        site: t.site?.published ? {
+          published: true, sections: t.site.sections ?? null,
+          content: t.site.content ?? null, brandColor: t.site.brandColor ?? null,
+        } : null,
+      },
       courses: items.map((c) => ({
         id: c._id, title: c.title, subtitle: c.subtitle, price: c.price, grade: c.grade, subject: c.subject,
         lessons: (c.lessons ?? []).length, freeLessons: (c.lessons ?? []).filter((l: any) => l.free).length,
