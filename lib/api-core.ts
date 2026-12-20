@@ -390,3 +390,40 @@ export async function getLesson(ctx: Ctx, lessonId: string) {
     });
   });
 }
+
+/** ملف طالب كامل للمدرس: كورساته، امتحاناته، مسابقاته، مدفوعاته، مشاهدته */
+export async function getStudent(ctx: Ctx, id: string) {
+  return inTenant(ctx, async () => {
+    if (!needRole(ctx, "teacher", "platform_admin")) return err("FORBIDDEN", 403);
+    const s: any = await (M.Student as any).findById(id).lean();
+    if (!s) return err("STUDENT_NOT_FOUND", 404);
+    const enrollments: any[] = await M.Enrollment.find({ studentId: id }).lean() as any[];
+    const attempts: any[] = await M.ExamAttempt.find({ studentId: id }).lean() as any[];
+    const invoices: any[] = await M.Invoice.find({ studentId: id }).sort({ createdAt: -1 }).lean() as any[];
+    const entries: any[] = await M.ContestEntry.find({ studentId: id }).lean() as any[];
+    const events: any[] = await M.WatchEvent.find({ studentId: id }).lean() as any[];
+    const courses: any[] = await M.Course.find({ _id: { $in: enrollments.map((e) => e.courseId) } }).lean() as any[];
+    const contests: any[] = await M.Contest.find({ _id: { $in: entries.map((e) => e.contestId) } }).lean() as any[];
+    const watchedSec = events.reduce((n, e) => n + (e.watchedSec || 0), 0);
+    return ok({
+      student: { id: String(s._id), name: s.name, phone: s.phone, email: s.email, grade: s.grade, xp: s.xp ?? 0, lastSeenAt: s.lastSeenAt ?? null },
+      courses: enrollments.map((e) => {
+        const c = courses.find((x) => String(x._id) === String(e.courseId));
+        const parts = (e.installments ?? []) as any[];
+        return {
+          courseId: String(e.courseId), title: c?.title ?? "", paid: e.paid === true || (e.paidTotal ?? 0) > 0,
+          paidTotal: e.paidTotal ?? 0, totalPrice: e.totalPrice ?? c?.price ?? 0,
+          progressPct: e.progressPct ?? 0, completedLessons: (e.completedLessons ?? []).length,
+          installments: { parts: parts.length, paidParts: parts.filter((i) => i.status === "paid").length, nextAmount: parts.find((i) => i.status === "due")?.amount ?? 0 },
+        };
+      }),
+      attempts: attempts.map((a) => ({ score: a.score ?? 0, maxScore: a.maxScore ?? 0, submittedAt: a.submittedAt ?? null })),
+      contests: entries.map((e) => {
+        const c = contests.find((x) => String(x._id) === String(e.contestId));
+        return { title: c?.title ?? "مسابقة", score: e.score, total: e.total, submitted: !!e.submittedAt };
+      }),
+      invoices: invoices.map((i) => ({ title: i.title, amount: i.amount, status: i.status, at: i.createdAt })),
+      watchedMinutes: Math.round(watchedSec / 60),
+    });
+  });
+}
