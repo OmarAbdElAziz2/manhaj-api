@@ -1,5 +1,5 @@
 import { M } from "./models";
-import { inTenant, ok, err, needRole, myStudentIds, type Ctx } from "./api-core";
+import { inTenant, ok, err, needRole, myStudentIds, isId, type Ctx } from "./api-core";
 import { runAs } from "./tenant";
 import { connect } from "./db";
 
@@ -73,6 +73,7 @@ export async function createContest(ctx: Ctx) {
 /** تفاصيل مسابقة: المدرس بيشوف الإجابات، الطالب بيشوف الأسئلة من غير الإجابات */
 export async function getContest(ctx: Ctx, id: string) {
   return inTenant(ctx, async () => {
+    if (!isId(id)) return err("CONTEST_NOT_FOUND", 404);
     const c = await M.Contest.findById(id).lean() as any;
     if (!c) return err("CONTEST_NOT_FOUND", 404);
     const u = ctx.user!;
@@ -99,6 +100,7 @@ export async function getContest(ctx: Ctx, id: string) {
 /** دخول المسابقة: بيسجّل ميعاد البداية والنهائي على السيرفر ويرجّع الأسئلة */
 export async function enterContest(ctx: Ctx, id: string) {
   return inTenant(ctx, async () => {
+    if (!isId(id)) return err("CONTEST_NOT_FOUND", 404);
     if (!needRole(ctx, "student")) return err("FORBIDDEN", 403);
     const c = await M.Contest.findById(id).lean() as any;
     if (!c || c.published === false) return err("CONTEST_NOT_FOUND", 404);
@@ -125,6 +127,7 @@ export async function enterContest(ctx: Ctx, id: string) {
 /** تسليم المسابقة: التصحيح على السيرفر والترتيب */
 export async function submitContest(ctx: Ctx, id: string) {
   return inTenant(ctx, async () => {
+    if (!isId(id)) return err("CONTEST_NOT_FOUND", 404);
     if (!needRole(ctx, "student")) return err("FORBIDDEN", 403);
     const c = await M.Contest.findById(id).lean() as any;
     if (!c) return err("CONTEST_NOT_FOUND", 404);
@@ -149,6 +152,7 @@ export async function submitContest(ctx: Ctx, id: string) {
 /** لوحة نتائج المسابقة (مدرس) */
 export async function contestResults(ctx: Ctx, id: string) {
   return inTenant(ctx, async () => {
+    if (!isId(id)) return err("CONTEST_NOT_FOUND", 404);
     if (!needRole(ctx, "teacher", "platform_admin")) return err("FORBIDDEN", 403);
     const c = await M.Contest.findById(id).lean();
     if (!c) return err("CONTEST_NOT_FOUND", 404);

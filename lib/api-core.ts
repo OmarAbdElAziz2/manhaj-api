@@ -6,6 +6,7 @@ import { connect } from "./db";
 export type Ctx = { body: any; params: string[]; query: URLSearchParams; user?: TenantCtx; tenantId?: string };
 export const ok = (data: any, status = 200) => Response.json({ ok: true, ...data }, { status });
 export const err = (code: string, status = 400, extra: any = {}) => Response.json({ ok: false, error: code, ...extra }, { status });
+export const isId = (v: any) => typeof v === "string" && /^[0-9a-fA-F]{24}$/.test(v);
 
 const asCtx = (u: any): TenantCtx => ({ tenantId: u.tid, userId: u.uid, role: u.role });
 
@@ -161,6 +162,7 @@ export async function createCourse(ctx: Ctx) {
 
 export async function getCourse(ctx: Ctx, id: string) {
   return inTenant(ctx, async () => {
+    if (!isId(id)) return err("COURSE_NOT_FOUND_OR_FOREIGN", 404);
     const c = await M.Course.findById(id).lean();
     if (!c) return err("COURSE_NOT_FOUND_OR_FOREIGN", 404);
     const u = ctx.user!;
@@ -370,6 +372,7 @@ export async function listInvoices(ctx: Ctx) {
 /** درس واحد من السيرفر (مع فحص الصلاحية) — بتستخدمه صفحة الدرس لما تفتح من بانل الطالب */
 export async function getLesson(ctx: Ctx, lessonId: string) {
   return inTenant(ctx, async () => {
+    if (!isId(lessonId)) return err("LESSON_NOT_FOUND", 404);
     const c: any = await M.Course.findOne({ "lessons._id": lessonId }).lean();
     if (!c) return err("LESSON_NOT_FOUND", 404);
     const lesson = (c.lessons ?? []).find((l: any) => String(l._id) === String(lessonId));
@@ -395,6 +398,7 @@ export async function getLesson(ctx: Ctx, lessonId: string) {
 export async function getStudent(ctx: Ctx, id: string) {
   return inTenant(ctx, async () => {
     if (!needRole(ctx, "teacher", "platform_admin")) return err("FORBIDDEN", 403);
+    if (!isId(id)) return err("STUDENT_NOT_FOUND", 404);
     const s: any = await (M.Student as any).findById(id).lean();
     if (!s) return err("STUDENT_NOT_FOUND", 404);
     const enrollments: any[] = await M.Enrollment.find({ studentId: id }).lean() as any[];
