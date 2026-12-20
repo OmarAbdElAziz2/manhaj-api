@@ -1,4 +1,4 @@
-import { authAction, listCourses, createCourse, getCourse, treeOp, updateTenant, getTenant, listStudents, ok, err } from "@/lib/api-core";
+import { authAction, listCourses, createCourse, getCourse, treeOp, updateTenant, getTenant, listStudents, enroll, ok, err } from "@/lib/api-core";
 import { runIsolationTest } from "@/lib/selftest";
 import { gradeSheet, acceptAutoGrade, publicCourse, publicCourses } from "@/lib/api-vision";
 import { sessions, revokeSession, lessonCheckpoints, setCheckpoints, answerCheckpoint } from "@/lib/api-session";
@@ -91,6 +91,7 @@ async function handle(req: Request, method: string) {
     if (a === "exams" && b && c === "from-bank") return await examFromBank(ctx, b);
     if (a === "coupons" && !b) return method === "GET" ? await coupons(ctx) : await createCoupon(ctx);
     if (a === "coupons" && b === "redeem") return await redeemCoupon(ctx);
+    if (a === "enrollments" && !b) return await enroll(ctx);
     if (a === "enrollments" && b && c === "pay-installment") return await payInstallment(ctx, b);
     if (a === "admin" && b === "overview") return await adminOverview(ctx);
     return err("NOT_FOUND", 404);

@@ -44,6 +44,18 @@ export async function inTenant<T>(ctx: Ctx, fn: () => Promise<T>) {
   return out;
 }
 
+/** الطلاب اللي بيخصّوا المستخدم الحالي (الطالب نفسه، أو أبناء ولي الأمر) */
+export async function myStudentIds(u: TenantCtx): Promise<string[]> {
+  const me = await (M.User as any).findById(u.userId).lean() as any;
+  if (!me) return [];
+  if (u.role === "student" && me.studentId) return [String(me.studentId)];
+  if (u.role === "parent" && me.parentId) {
+    const kids = await (M.Student as any).find({ parentId: me.parentId }).lean() as any[];
+    return kids.map((k: any) => String(k._id));
+  }
+  return [];
+}
+
 export const needRole = (ctx: Ctx, ...roles: string[]) =>
   ctx.user && (roles.length === 0 || roles.includes(ctx.user.role));
 
@@ -125,10 +137,11 @@ export async function listCourses(ctx: Ctx) {
       const items = await M.Course.find({}).lean();
       return ok({ courses: items });
     }
-    if (u.role === "student") {
-      const enr = await M.Enrollment.find({}).lean();
-      const ids = enr.map((e: any) => e.courseId);
-      const items = await M.Course.find({ _id: { $in: ids }, published: true }).lean();
+    if (u.role === "student" || u.role === "parent") {
+      const sids = await myStudentIds(u);
+      const enr = sids.length ? await M.Enrollment.find({ studentId: { $in: sids } }).lean() : [];
+      // كتالوج الأكاديمية المنشور + اشتراكات الطالب نفسه بس
+      const items = await M.Course.find({ published: true }).lean();
       return ok({ courses: items, enrollments: enr });
     }
     return ok({ courses: [] });
@@ -152,7 +165,8 @@ export async function getCourse(ctx: Ctx, id: string) {
     if (!c) return err("COURSE_NOT_FOUND_OR_FOREIGN", 404);
     const u = ctx.user!;
     if (u.role === "student" || u.role === "parent") {
-      const enr = await M.Enrollment.findOne({ courseId: id }).lean() as any;
+      const sids = await myStudentIds(u);
+      const enr = sids.length ? await M.Enrollment.findOne({ courseId: id, studentId: { $in: sids } }).lean() as any : null;
       const entitled = !!enr && (enr.paid === true || (enr.paidTotal ?? 0) > 0);
       if (!entitled) {
         // معاينة مجانية: الدروس المعلّمة free بس، والباقي مقفول
@@ -313,5 +327,22 @@ export async function listStudents(ctx: Ctx) {
       };
     });
     return ok({ students: out });
+  });
+}
+
+/** اشتراك طالب في كورس منشور (بحالة غير مدفوع لحد ما يدفع) */
+export async function enroll(ctx: Ctx) {
+  return inTenant(ctx, async () => {
+    if (!needRole(ctx, "student")) return err("FORBIDDEN", 403);
+    const courseId = ctx.body.courseId;
+    const c = await M.Course.findOne({ _id: courseId, published: true }).lean() as any;
+    if (!c) return err("COURSE_NOT_FOUND", 404);
+    const sids = await myStudentIds(ctx.user!);
+    if (!sids.length) return err("STUDENT_PROFILE_MISSING", 409);
+    const sid = sids[0];
+    const existing = await M.Enrollment.findOne({ studentId: sid, courseId }).lean() as any;
+    if (existing) return ok({ enrollment: existing, already: true });
+    const e = await M.Enrollment.create({ studentId: sid, courseId, paid: false, paidTotal: 0, totalPrice: c.price, completedLessons: [], progressPct: 0 });
+    return ok({ enrollment: e }, 201);
   });
 }
