@@ -465,6 +465,8 @@ export async function getMyProfile(ctx: Ctx) {
 export async function fixPaidTotals(ctx: Ctx) {
   return inTenant(ctx, async () => {
     if (!needRole(ctx, "platform_admin")) return err("FORBIDDEN", 403);
+    if (String(ctx.body?.maintenanceKey ?? "") !== String(process.env.MAINTENANCE_KEY ?? "") || !process.env.MAINTENANCE_KEY) return err("FORBIDDEN", 403);
+
     const enrs: any[] = await M.Enrollment.find({ paid: true }).lean() as any[];
     const broken = enrs.filter((e) => !(e.paidTotal > 0));
     for (const e of broken) {
@@ -480,6 +482,8 @@ export async function fixPaidTotals(ctx: Ctx) {
 export async function cleanupTestData(ctx: Ctx) {
   return inTenant(ctx, async () => {
     if (!needRole(ctx, "platform_admin")) return err("FORBIDDEN", 403);
+    if (String(ctx.body?.maintenanceKey ?? "") !== String(process.env.MAINTENANCE_KEY ?? "") || !process.env.MAINTENANCE_KEY) return err("FORBIDDEN", 403);
+
     const emails: string[] = Array.isArray(ctx.body.emails) ? ctx.body.emails : [];
     const slugs: string[] = Array.isArray(ctx.body.slugs) ? ctx.body.slugs : [];
     const resetPayouts = ctx.body.resetPayouts === true;
