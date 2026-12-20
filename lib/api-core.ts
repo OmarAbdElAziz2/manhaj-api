@@ -366,3 +366,27 @@ export async function listInvoices(ctx: Ctx) {
     return ok({ invoices: list });
   });
 }
+
+/** درس واحد من السيرفر (مع فحص الصلاحية) — بتستخدمه صفحة الدرس لما تفتح من بانل الطالب */
+export async function getLesson(ctx: Ctx, lessonId: string) {
+  return inTenant(ctx, async () => {
+    const c: any = await M.Course.findOne({ "lessons._id": lessonId }).lean();
+    if (!c) return err("LESSON_NOT_FOUND", 404);
+    const lesson = (c.lessons ?? []).find((l: any) => String(l._id) === String(lessonId));
+    const u = ctx.user!;
+    let completed: string[] = [];
+    if (u.role === "student" || u.role === "parent") {
+      const sids = await myStudentIds(u);
+      const enr: any = sids.length ? await M.Enrollment.findOne({ courseId: String(c._id), studentId: { $in: sids } }).lean() : null;
+      const entitled = !!enr && (enr.paid === true || (enr.paidTotal ?? 0) > 0);
+      if (!entitled && !lesson.free) return err("PAYWALL", 402, { courseTitle: c.title });
+      completed = (enr?.completedLessons ?? []).map(String);
+    }
+    return ok({
+      lesson: { id: String(lesson._id), title: lesson.title, durationSec: lesson.durationSec ?? 0, free: !!lesson.free, unitId: lesson.unitId ?? null },
+      course: { id: String(c._id), title: c.title, lessonsCount: (c.lessons ?? []).length },
+      lessons: (c.lessons ?? []).filter((l: any) => l.published).map((l: any) => ({ id: String(l._id), title: l.title, durationSec: l.durationSec ?? 0, free: !!l.free })),
+      completed,
+    });
+  });
+}
