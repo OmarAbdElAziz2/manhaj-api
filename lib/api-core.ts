@@ -352,3 +352,17 @@ export async function enroll(ctx: Ctx) {
     return ok({ enrollment: e }, 201);
   });
 }
+
+/** فواتير المستخدم: الطالب بيشوف فواتيره، المدرس بيشوف فواتير أكاديميته */
+export async function listInvoices(ctx: Ctx) {
+  return inTenant(ctx, async () => {
+    const u = ctx.user!;
+    if (u.role === "teacher" || u.role === "platform_admin") {
+      const list = await M.Invoice.find({}).sort({ createdAt: -1 }).limit(100).lean();
+      return ok({ invoices: list });
+    }
+    const sids = await myStudentIds(u);
+    const list = sids.length ? await M.Invoice.find({ studentId: { $in: sids } }).sort({ createdAt: -1 }).lean() : [];
+    return ok({ invoices: list });
+  });
+}
