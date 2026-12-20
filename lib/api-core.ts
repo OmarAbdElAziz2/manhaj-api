@@ -50,8 +50,8 @@ export async function myStudentIds(u: TenantCtx): Promise<string[]> {
   if (!me) return [];
   if (u.role === "student" && me.studentId) return [String(me.studentId)];
   if (u.role === "parent" && me.parentId) {
-    const kids = await (M.Student as any).find({ parentId: me.parentId }).lean() as any[];
-    return kids.map((k: any) => String(k._id));
+    const links = await (M.ParentLink as any).find({ parentId: me.parentId }).lean() as any[];
+    return links.map((l: any) => String(l.studentId));
   }
   return [];
 }
