@@ -1,6 +1,7 @@
 import { M } from "./models";
 import { inTenant, ok, err, needRole, myStudentIds, type Ctx } from "./api-core";
 import { runAs } from "./tenant";
+import { connect } from "./db";
 
 const studentOf = async (ctx: Ctx) => {
   const u = await M.User.findById(ctx.user!.userId).lean() as any;
@@ -161,6 +162,7 @@ export async function contestResults(ctx: Ctx, id: string) {
 
 /** مسابقات الأكاديمية للصفحة الرئيسية العامة */
 export async function publicContests(ctx: Ctx) {
+  await connect();
   const slug = ctx.query.get("tenant") || "";
   if (!slug) return err("TENANT_REQUIRED", 400);
   const admin = { tenantId: null, userId: "public", role: "platform_admin" as const };
