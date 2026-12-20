@@ -318,9 +318,15 @@ export async function listStudents(ctx: Ctx) {
       const paid = enr.some((e) => e.paid === true || (e.paidTotal ?? 0) > 0);
       const att = attempts.filter((a) => String(a.studentId) === String(s._id));
       const watched = events.filter((e) => String(e.studentId) === String(s._id)).reduce((n, e) => n + (e.watchedSec || 0), 0);
+      const plans = enr.map((e: any) => {
+        const parts = (e.installments ?? []) as any[];
+        const paidParts = parts.filter((i) => i.status === "paid").length;
+        const next = parts.find((i) => i.status === "due");
+        return { courseId: e.courseId, parts: parts.length, paidParts, nextAmount: next?.amount ?? 0, fullyPaid: e.paid === true };
+      }).filter((x) => x.parts > 0);
       return {
         id: s._id, name: s.name, phone: s.phone, grade: s.grade, xp: s.xp ?? 0,
-        paid, courses: enr.length, attempts: att.length,
+        paid, courses: enr.length, attempts: att.length, plans,
         avgScore: att.length ? Math.round(att.reduce((n, a) => n + (a.score || 0), 0) / att.length) : 0,
         watchedMinutes: Math.round(watched / 60),
         lastSeenAt: s.lastSeenAt ?? null,

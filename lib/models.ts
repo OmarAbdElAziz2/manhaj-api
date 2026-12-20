@@ -218,8 +218,24 @@ const sessionSchema = new Schema({
 }, opts);
 sessionSchema.index({ tenantId: 1, userId: 1, at: -1 });
 
+const contestSchema = new Schema({
+  title: String, description: String, prize: String,
+  startsAt: Date, endsAt: Date, durationMin: { type: Number, default: 30 },
+  published: { type: Boolean, default: true },
+  questions: [{ q: String, options: [String], correct: Number, points: { type: Number, default: 1 } }],
+}, opts);
+const contestEntrySchema = new Schema({
+  contestId: Schema.Types.ObjectId, studentId: Schema.Types.ObjectId,
+  studentName: String,
+  startedAt: Date, deadline: Date, submittedAt: Date,
+  answers: [Number], score: { type: Number, default: 0 }, total: { type: Number, default: 0 },
+}, opts);
+contestEntrySchema.index({ tenantId: 1, contestId: 1, studentId: 1 }, { unique: true });
+
 export const M = {
   Tenant: make("Tenant", tenantSchema, false),
+  Contest: make("Contest", contestSchema),
+  ContestEntry: make("ContestEntry", contestEntrySchema),
   User: make("User", userSchema),
   Course: make("Course", courseSchema),
   Student: make("Student", studentSchema),

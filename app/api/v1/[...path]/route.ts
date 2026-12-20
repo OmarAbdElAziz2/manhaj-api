@@ -1,5 +1,6 @@
 import { authAction, listCourses, createCourse, getCourse, treeOp, updateTenant, getTenant, listStudents, enroll, ok, err } from "@/lib/api-core";
 import { runIsolationTest } from "@/lib/selftest";
+import { listContests, createContest, getContest, enterContest, submitContest, contestResults, publicContests } from "@/lib/contests";
 import { gradeSheet, acceptAutoGrade, publicCourse, publicCourses } from "@/lib/api-vision";
 import { sessions, revokeSession, lessonCheckpoints, setCheckpoints, answerCheckpoint } from "@/lib/api-session";
 import { startAttempt, tabSwitch, submitTimed, bookings, createBooking, payBooking } from "@/lib/api-exams2";
@@ -91,6 +92,12 @@ async function handle(req: Request, method: string) {
     if (a === "exams" && b && c === "from-bank") return await examFromBank(ctx, b);
     if (a === "coupons" && !b) return method === "GET" ? await coupons(ctx) : await createCoupon(ctx);
     if (a === "coupons" && b === "redeem") return await redeemCoupon(ctx);
+    if (a === "contests" && !b) return method === "GET" ? await listContests(ctx) : await createContest(ctx);
+    if (a === "contests" && b && c === "enter") return await enterContest(ctx, b);
+    if (a === "contests" && b && c === "submit") return await submitContest(ctx, b);
+    if (a === "contests" && b && c === "results") return await contestResults(ctx, b);
+    if (a === "contests" && b) return await getContest(ctx, b);
+    if (a === "public" && b === "contests") return await publicContests(ctx);
     if (a === "enrollments" && !b) return await enroll(ctx);
     if (a === "enrollments" && b && c === "pay-installment") return await payInstallment(ctx, b);
     if (a === "admin" && b === "overview") return await adminOverview(ctx);
