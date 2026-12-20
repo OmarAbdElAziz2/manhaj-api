@@ -456,3 +456,18 @@ export async function getMyProfile(ctx: Ctx) {
     });
   });
 }
+
+/** صيانة بيانات: تصفير الاشتراكات المدفوعة اللي مالهاش مبلغ مسجّل (idempotent) */
+export async function fixPaidTotals(ctx: Ctx) {
+  return inTenant(ctx, async () => {
+    if (!needRole(ctx, "platform_admin")) return err("FORBIDDEN", 403);
+    const enrs: any[] = await M.Enrollment.find({ paid: true }).lean() as any[];
+    const broken = enrs.filter((e) => !(e.paidTotal > 0));
+    for (const e of broken) {
+      const c: any = await M.Course.findById(e.courseId).lean();
+      const amount = e.totalPrice > 0 ? e.totalPrice : (c?.price ?? 0);
+      await M.Enrollment.updateOne({ _id: e._id }, { $set: { paidTotal: amount, totalPrice: amount } });
+    }
+    return ok({ checked: enrs.length, fixed: broken.length });
+  });
+}

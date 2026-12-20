@@ -1,4 +1,4 @@
-import { authAction, listCourses, createCourse, getCourse, treeOp, updateTenant, getTenant, listStudents, enroll, listInvoices, getLesson, getStudent, getMyProfile, ok, err } from "@/lib/api-core";
+import { authAction, listCourses, createCourse, getCourse, treeOp, updateTenant, getTenant, listStudents, enroll, listInvoices, getLesson, getStudent, getMyProfile, fixPaidTotals, ok, err } from "@/lib/api-core";
 import { runIsolationTest } from "@/lib/selftest";
 import { listContests, createContest, getContest, enterContest, submitContest, contestResults, publicContests } from "@/lib/contests";
 import { gradeSheet, acceptAutoGrade, publicCourse, publicCourses, publicTeacher } from "@/lib/api-vision";
@@ -103,6 +103,7 @@ async function handle(req: Request, method: string) {
     if (a === "lessons" && b) return await getLesson(ctx, b);
     if (a === "students" && b) return await getStudent(ctx, b);
     if (a === "profile") return await getMyProfile(ctx);
+    if (a === "admin" && b === "fix-paidtotal") return await fixPaidTotals(ctx);
     if (a === "enrollments" && !b) return await enroll(ctx);
     if (a === "enrollments" && b && c === "pay-installment") return await payInstallment(ctx, b);
     if (a === "admin" && b === "overview") return await adminOverview(ctx);
