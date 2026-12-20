@@ -14,9 +14,9 @@ const SESSION_LIMITS: Record<string, number> = { student: 2, teacher: 3, parent:
 /** حماية مشاركة الحساب: الأجهزة المتزامنة محدودة، والأقدم بيخرج */
 export async function openSession(uid: string, tid: string | null, role: any, ua = "") {
   const cap = SESSION_LIMITS[role] ?? 2;
-  const active = await runAs({ tenantId: tid, userId: uid, role: "platform_admin" }, () => M.Session.find({ userId: uid, revokedAt: null }).sort({ at: -1 }).lean()) as any[];
+  const active = await runAs({ tenantId: tid, userId: uid, role: "platform_admin" }, () => (M.Session as any).find({ userId: uid, revokedAt: null }).sort({ at: -1 }).lean()) as any[];
   if (active.length >= cap) {
-    await runAs({ tenantId: tid, userId: uid, role: "platform_admin" }, () => M.Session.updateMany({ _id: { $in: active.slice(cap - 1).map((x: any) => x._id) } }, { $set: { revokedAt: new Date() } }));
+    await runAs({ tenantId: tid, userId: uid, role: "platform_admin" }, () => (M.Session as any).updateMany({ _id: { $in: active.slice(cap - 1).map((x: any) => x._id) } }, { $set: { revokedAt: new Date() } }));
   }
   const token = signSession({ uid, tid, role });
   const payload = readSession(token)!;
@@ -105,8 +105,8 @@ export async function authAction(action: string, ctx: Ctx) {
       M.User.findOne({ email }).select("+passwordHash"));
     if (!user || !verifyPassword(password, user.passwordHash)) return err("INVALID_CREDENTIALS", 401);
     if (tid && String(user.tenantId) !== tid) return err("WRONG_TENANT", 403);
-    const token = await openSession(String(user._id), String(user.tenantId), user.role);
-    return ok({ userId: String(user._id), tenantId: String(user.tenantId), role: user.role, token });
+    const token = await openSession(String(user._id), user.tenantId ? String(user.tenantId) : null, user.role);
+    return ok({ userId: String(user._id), tenantId: user.tenantId ? String(user.tenantId) : null, role: user.role, token });
   }
 
   if (action === "logout") { clearSessionCookie(); return ok({}); }
@@ -259,5 +259,59 @@ export async function treeOp(ctx: Ctx, courseId: string) {
       l.published = !!ctx.body.published; await c.save(); return ok({ course: c });
     }
     return err("UNKNOWN_OP", 400);
+  });
+}
+
+/** قراءة بيانات الأكاديمية الحالية (لأي مستخدم مسجّل داخل أكاديمية) */
+export async function getTenant(ctx: Ctx) {
+  return inTenant(ctx, async () => {
+    if (!ctx.user!.tenantId) return ok({ tenant: null });
+    const t = await M.Tenant.findById(ctx.user!.tenantId).lean() as any;
+    if (!t) return ok({ tenant: null });
+    const isTeacher = ctx.user!.role === "teacher" || ctx.user!.role === "platform_admin";
+    const tenant = isTeacher ? t : {
+      _id: t._id, name: t.name, slug: t.slug, kind: t.kind, theme: t.theme,
+      site: t.site ?? null, brandColor: t.brandColor ?? null, accentColor: t.accentColor ?? null,
+    };
+    return ok({ tenant });
+  });
+}
+
+/** تحديث بيانات الأكاديمية والتصميم وإعدادات الموقع (للمدرس فقط) */
+export async function updateTenant(ctx: Ctx) {
+  return inTenant(ctx, async () => {
+    if (!needRole(ctx, "teacher")) return err("FORBIDDEN", 403);
+    const allowed = ["name", "kind", "theme", "site", "brandColor", "accentColor"];
+    const patch: any = {};
+    for (const k of allowed) if (ctx.body[k] !== undefined) patch[k] = ctx.body[k];
+    if (patch.name !== undefined && String(patch.name).trim().length < 2) return err("NAME_TOO_SHORT", 400);
+    if (Object.keys(patch).length === 0) return err("NOTHING_TO_UPDATE");
+    const t = await M.Tenant.findByIdAndUpdate(ctx.user!.tenantId, { $set: patch }, { new: true }).lean();
+    return ok({ tenant: t });
+  });
+}
+
+/** قائمة طلاب الأكاديمية مع حالة الدفع والتقدم (للمدرس) */
+export async function listStudents(ctx: Ctx) {
+  return inTenant(ctx, async () => {
+    if (!needRole(ctx, "teacher", "platform_admin")) return err("FORBIDDEN", 403);
+    const students = await M.Student.find({}).lean() as any[];
+    const enrollments = await M.Enrollment.find({}).lean() as any[];
+    const attempts = await M.ExamAttempt.find({}).lean() as any[];
+    const events = await M.WatchEvent.find({}).lean() as any[];
+    const out = students.map((s) => {
+      const enr = enrollments.filter((e) => String(e.studentId) === String(s._id));
+      const paid = enr.some((e) => e.paid === true || (e.paidTotal ?? 0) > 0);
+      const att = attempts.filter((a) => String(a.studentId) === String(s._id));
+      const watched = events.filter((e) => String(e.studentId) === String(s._id)).reduce((n, e) => n + (e.watchedSec || 0), 0);
+      return {
+        id: s._id, name: s.name, phone: s.phone, grade: s.grade, xp: s.xp ?? 0,
+        paid, courses: enr.length, attempts: att.length,
+        avgScore: att.length ? Math.round(att.reduce((n, a) => n + (a.score || 0), 0) / att.length) : 0,
+        watchedMinutes: Math.round(watched / 60),
+        lastSeenAt: s.lastSeenAt ?? null,
+      };
+    });
+    return ok({ students: out });
   });
 }

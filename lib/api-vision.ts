@@ -93,3 +93,23 @@ export async function publicCourse(ctx: Ctx, courseId: string) {
     });
   });
 }
+
+export async function publicCourses(ctx: Ctx) {
+  await connect();
+  const admin = { tenantId: null, userId: "public", role: "platform_admin" as const };
+  const slug = ctx.query.get("tenant") || "";
+  if (!slug) return err("TENANT_REQUIRED", 400);
+  const t: any = await runAs(admin, () => M.Tenant.findOne({ slug }).lean());
+  if (!t) return err("TENANT_NOT_FOUND", 404);
+  const tenantId = String(t._id);
+  return runAs({ tenantId, userId: "public", role: "student" }, async () => {
+    const items: any[] = await M.Course.find({ published: true }).lean() as any[];
+    return ok({
+      tenant: { slug: t.slug, name: t.name, theme: t.theme },
+      courses: items.map((c) => ({
+        id: c._id, title: c.title, subtitle: c.subtitle, price: c.price, grade: c.grade, subject: c.subject,
+        lessons: (c.lessons ?? []).length, freeLessons: (c.lessons ?? []).filter((l: any) => l.free).length,
+      })),
+    });
+  });
+}

@@ -1,6 +1,6 @@
-import { authAction, listCourses, createCourse, getCourse, treeOp, ok, err } from "@/lib/api-core";
+import { authAction, listCourses, createCourse, getCourse, treeOp, updateTenant, getTenant, listStudents, ok, err } from "@/lib/api-core";
 import { runIsolationTest } from "@/lib/selftest";
-import { gradeSheet, acceptAutoGrade, publicCourse } from "@/lib/api-vision";
+import { gradeSheet, acceptAutoGrade, publicCourse, publicCourses } from "@/lib/api-vision";
 import { sessions, revokeSession, lessonCheckpoints, setCheckpoints, answerCheckpoint } from "@/lib/api-session";
 import { startAttempt, tabSwitch, submitTimed, bookings, createBooking, payBooking } from "@/lib/api-exams2";
 import { groups, createGroup, addMembers, issueCertificate, certificates, schedule, addSlot, checkSlot, referrals, createReferral, redeemReferral } from "@/lib/api-teaching";
@@ -36,6 +36,8 @@ async function handle(req: Request, method: string) {
 
   try {
     if (a === "auth") return await authAction(b, ctx);
+    if (a === "tenant" && !b) return method === "GET" ? await getTenant(ctx) : method === "PATCH" ? await updateTenant(ctx) : err("METHOD_NOT_ALLOWED", 405);
+    if (a === "students" && !b) return await listStudents(ctx);
     if (a === "courses" && !b) return method === "GET" ? await listCourses(ctx) : await createCourse(ctx);
     if (a === "courses" && b && c === "tree") return await treeOp(ctx, b);
     if (a === "courses" && b && c === "installments") return await createInstallments(ctx, b);
@@ -52,6 +54,7 @@ async function handle(req: Request, method: string) {
     if (a === "selftest" && b === "isolation") return await runIsolationTest();
     if (a === "submissions" && b && c === "grade-image") return await gradeSheet(ctx, b);
     if (a === "submissions" && b && c === "accept-grade") return await acceptAutoGrade(ctx, b);
+    if (a === "public" && b === "courses" && !c) return await publicCourses(ctx);
     if (a === "public" && b === "courses" && c) return await publicCourse(ctx, c);
     if (a === "sessions" && !b) return await sessions(ctx);
     if (a === "sessions" && b && c === "revoke") return await revokeSession(ctx, b);
