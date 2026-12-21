@@ -46,7 +46,7 @@ export async function directory(ctx: Ctx) {
   const students: any[] = await runAs(admin, () => M.Student.find({}).lean()) as any[];
 
   const rows = tenants
-    .filter((t) => t.site?.published || t.status === "active")
+    .filter((t) => t.site?.published || t.status === "active" || courses.some((c: any) => String(c.tenantId) === String(t._id)))
     .filter((t) => (type ? (t.providerType || "teacher") === type : true))
     .filter((t) => (subject ? (t.subjects || []).includes(subject) : true))
     .filter((t) => (stage ? (t.stages || []).includes(stage) : true))

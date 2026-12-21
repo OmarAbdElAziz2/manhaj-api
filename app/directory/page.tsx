@@ -25,7 +25,7 @@ async function load(search: Search) {
   const students: any[] = await runAs(admin, () => M.Student.find({}).lean()) as any[];
   const q = (search.q || "").trim().toLowerCase();
   return tenants
-    .filter((t) => t.site?.published || t.status === "active")
+    .filter((t) => t.site?.published || t.status === "active" || courses.some((c: any) => String(c.tenantId) === String(t._id)))
     .filter((t) => (search.type ? (t.providerType || "teacher") === search.type : true))
     .filter((t) => (search.subject ? (t.subjects || []).includes(search.subject) : true))
     .filter((t) => (search.stage ? (t.stages || []).includes(search.stage) : true))
