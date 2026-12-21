@@ -134,9 +134,11 @@ export async function publicTeacher(ctx: Ctx) {
     const courses: any[] = await M.Course.find({ published: true }).lean() as any[];
     const contests: any[] = await M.Contest.find({ published: { $ne: false } }).sort({ startsAt: -1 }).lean() as any[];
     const students = await M.Student.countDocuments({});
+    const teacher: any = await M.User.findOne({ role: "teacher" }).lean();
     return ok({
       tenant: {
         slug: t.slug, name: t.name, kind: t.kind ?? "teacher", theme: t.theme,
+        teacherName: teacher?.name ?? null, teacherPhone: null,
         site: t.site?.published ? { content: t.site.content ?? null, brandColor: t.site.brandColor ?? null } : null,
       },
       stats: { courses: courses.length, students, contests: contests.length },
