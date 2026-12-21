@@ -13,6 +13,7 @@ import { builderOp } from "@/lib/api-builder";
 import { meetings, createMeeting, updateMeeting, deleteMeeting, joinMeeting } from "@/lib/api-meetings";
 import { myQuestions, answerQuestion, dismissQuestion } from "@/lib/api-qa";
 import { adminStudents, adminTeachers, adminRevenue, adminTenantUpdate, adminUserUpdate } from "@/lib/api-admin";
+import { listCodes, createCode, updateCode, deleteCode, redeemCode } from "@/lib/api-access";
 
 export const runtime = "nodejs";
 
@@ -115,6 +116,10 @@ async function handle(req: Request, method: string) {
     if (a === "admin" && b === "cleanup") return await cleanupTestData(ctx);
     if (a === "enrollments" && !b) return await enroll(ctx);
     if (a === "enrollments" && b && c === "pay-installment") return await payInstallment(ctx, b);
+    if (a === "access-codes" && !b) return method === "GET" ? await listCodes(ctx) : await createCode(ctx);
+    if (a === "access-codes" && b && method === "PATCH") return await updateCode(ctx, b);
+    if (a === "access-codes" && b && method === "DELETE") return await deleteCode(ctx, b);
+    if (a === "access" && b === "redeem") return await redeemCode(ctx);
     if (a === "meetings" && !b) return method === "GET" ? await meetings(ctx) : await createMeeting(ctx);
     if (a === "meetings" && b && c === "join") return await joinMeeting(ctx, b);
     if (a === "meetings" && b && method === "PATCH") return await updateMeeting(ctx, b);

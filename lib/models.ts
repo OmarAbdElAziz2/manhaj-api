@@ -259,8 +259,20 @@ const meetingSchema = new Schema({
 }, opts);
 meetingSchema.index({ tenantId: 1, startsAt: -1 });
 
+const accessCodeSchema = new Schema({
+  code: { type: String, unique: true },
+  label: String,
+  scope: { type: String, enum: ["all", "courses"], default: "all" },
+  courseIds: [Schema.Types.ObjectId],
+  expiresAt: Date, usageCap: { type: Number, default: 0 }, usedCount: { type: Number, default: 0 },
+  active: { type: Boolean, default: true },
+  createdBy: Schema.Types.ObjectId, lastUsedAt: Date,
+}, opts);
+accessCodeSchema.index({ tenantId: 1, createdAt: -1 });
+
 export const M = {
   Tenant: make("Tenant", tenantSchema, false),
+  AccessCode: make("AccessCode", accessCodeSchema),
   Meeting: make("Meeting", meetingSchema),
   Contest: make("Contest", contestSchema),
   ContestEntry: make("ContestEntry", contestEntrySchema),
