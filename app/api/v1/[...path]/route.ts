@@ -14,6 +14,7 @@ import { meetings, createMeeting, updateMeeting, deleteMeeting, joinMeeting } fr
 import { myQuestions, answerQuestion, dismissQuestion } from "@/lib/api-qa";
 import { adminStudents, adminTeachers, adminRevenue, adminTenantUpdate, adminUserUpdate } from "@/lib/api-admin";
 import { listCodes, createCode, updateCode, deleteCode, redeemCode } from "@/lib/api-access";
+import { getSite, updateSite, publishSite, unpublishSite } from "@/lib/site";
 
 export const runtime = "nodejs";
 
@@ -42,6 +43,9 @@ async function handle(req: Request, method: string) {
 
   try {
     if (a === "auth") return await authAction(b, ctx);
+    if (a === "site" && !b) return method === "GET" ? await getSite(ctx) : await updateSite(ctx);
+    if (a === "site" && b === "publish") return await publishSite(ctx);
+    if (a === "site" && b === "unpublish") return await unpublishSite(ctx);
     if (a === "tenant" && !b) return method === "GET" ? await getTenant(ctx) : method === "PATCH" ? await updateTenant(ctx) : err("METHOD_NOT_ALLOWED", 405);
     if (a === "students" && !b) return await listStudents(ctx);
     if (a === "courses" && !b) return method === "GET" ? await listCourses(ctx) : await createCourse(ctx);
