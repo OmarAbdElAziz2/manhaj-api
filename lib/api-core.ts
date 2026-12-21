@@ -76,7 +76,14 @@ export async function authAction(action: string, ctx: Ctx) {
     if (role === "teacher") {
       if (!tenantSlug) return err("TENANT_SLUG_REQUIRED");
       const tenant = await runAs({ tenantId: null, userId: "signup", role: "platform_admin" }, () =>
-        M.Tenant.create({ name: ctx.body.academyName || name, slug: tenantSlug, plan: "trial" }));
+        M.Tenant.create({
+          name: ctx.body.academyName || name, slug: tenantSlug, plan: "trial",
+          providerType: ctx.body.providerType || "teacher",
+          subjects: Array.isArray(ctx.body.subjects) ? ctx.body.subjects.slice(0, 12).map(String) : [],
+          stages: Array.isArray(ctx.body.stages) ? ctx.body.stages.slice(0, 14).map(String) : [],
+          city: ctx.body.city ? String(ctx.body.city).slice(0, 60) : undefined,
+          bio: ctx.body.bio ? String(ctx.body.bio).slice(0, 600) : undefined,
+        }));
       const u = await runAs({ tenantId: String(tenant._id), userId: "signup", role: "platform_admin" }, () =>
         M.User.create({ tenantId: tenant._id, role: "teacher", name, phone, email, passwordHash: hashPassword(password) }));
       const token = await openSession(String(u._id), String(tenant._id), "teacher");

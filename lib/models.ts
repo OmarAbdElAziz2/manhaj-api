@@ -16,6 +16,9 @@ const tenantSchema = new Schema({
   limits: { students: { type: Number, default: 50 }, courses: { type: Number, default: 3 }, storageGb: { type: Number, default: 5 } },
   status: { type: String, default: "trial" }, theme: { type: String, default: "noor" },
   subscriptionEndsAt: Date, archiveAt: Date, subscribedAt: Date, lastPlan: String,
+  providerType: { type: String, default: "teacher" },
+  subjects: [String], stages: [String], city: String, bio: String,
+  verified: { type: Boolean, default: false }, rating: { type: Number, default: 0 },
   site: { published: Boolean, sections: Schema.Types.Mixed, content: Schema.Types.Mixed, brandColor: String },
 }, opts);
 

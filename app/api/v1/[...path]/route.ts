@@ -15,6 +15,8 @@ import { myQuestions, answerQuestion, dismissQuestion } from "@/lib/api-qa";
 import { adminStudents, adminTeachers, adminRevenue, adminTenantUpdate, adminUserUpdate } from "@/lib/api-admin";
 import { listCodes, createCode, updateCode, deleteCode, redeemCode } from "@/lib/api-access";
 import { getSite, updateSite, publishSite, unpublishSite } from "@/lib/site";
+import { parentInvite, parentDashboard, parentWeekly, parentNote } from "@/lib/api-parent";
+import { directory, updateProvider } from "@/lib/api-directory";
 
 export const runtime = "nodejs";
 
@@ -43,6 +45,8 @@ async function handle(req: Request, method: string) {
 
   try {
     if (a === "auth") return await authAction(b, ctx);
+    if (a === "directory" && !b) return await directory(ctx);
+    if (a === "provider" && method === "PATCH") return await updateProvider(ctx);
     if (a === "site" && !b) return method === "GET" ? await getSite(ctx) : await updateSite(ctx);
     if (a === "site" && b === "publish") return await publishSite(ctx);
     if (a === "site" && b === "unpublish") return await unpublishSite(ctx);
@@ -61,6 +65,10 @@ async function handle(req: Request, method: string) {
     if (a === "payments" && b === "intent") return await paymentIntent(ctx);
     if (a === "payments" && b === "confirm") return await confirmPayment(ctx);
     if (a === "vouchers" && b === "redeem") return await redeemVoucher(ctx);
+    if (a === "parents" && b === "invite") return await parentInvite(ctx);
+    if (a === "parents" && b === "dashboard") return await parentDashboard(ctx);
+    if (a === "parents" && b === "weekly") return await parentWeekly(ctx);
+    if (a === "parents" && b === "note") return await parentNote(ctx);
     if (a === "parents" && b) return await parentsAction(b, ctx);
     if (a === "selftest" && b === "isolation") return await runIsolationTest();
     if (a === "submissions" && b && c === "grade-image") return await gradeSheet(ctx, b);
