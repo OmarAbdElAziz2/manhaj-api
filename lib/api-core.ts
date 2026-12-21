@@ -136,10 +136,14 @@ export async function authAction(action: string, ctx: Ctx) {
     if (!s) return err("UNAUTHENTICATED", 401);
     const next = String(ctx.body.password || "");
     if (next.length < 6) return err("INVALID_INPUT", 400);
-    const u: any = await runAs({ tenantId: s.tid, userId: s.uid, role: s.role }, () => M.User.findById(s.uid));
-    if (!u) return err("NOT_FOUND", 404);
-    u.passwordHash = hashPassword(next);
-    await u.save();
+    const changed = await runAs({ tenantId: s.tid, userId: s.uid, role: s.role }, async () => {
+      const u: any = await M.User.findById(s.uid);
+      if (!u) return false;
+      u.passwordHash = hashPassword(next);
+      await u.save();
+      return true;
+    });
+    if (!changed) return err("NOT_FOUND", 404);
     return ok({ changed: true });
   }
 
