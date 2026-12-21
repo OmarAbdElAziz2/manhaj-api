@@ -136,7 +136,7 @@ export async function authAction(action: string, ctx: Ctx) {
     if (!s) return err("UNAUTHENTICATED", 401);
     const next = String(ctx.body.password || "");
     if (next.length < 6) return err("INVALID_INPUT", 400);
-    const u: any = await runAs({ tenantId: s.tenantId, userId: s.userId, role: s.role }, () => M.User.findById(s.userId));
+    const u: any = await runAs({ tenantId: s.tid, userId: s.uid, role: s.role }, () => M.User.findById(s.uid));
     if (!u) return err("NOT_FOUND", 404);
     u.passwordHash = hashPassword(next);
     await u.save();
