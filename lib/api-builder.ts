@@ -1,3 +1,4 @@
+import mongoose from "mongoose";
 import { M } from "./models";
 import { inTenant, ok, err, needRole, type Ctx } from "./api-core";
 
@@ -23,7 +24,7 @@ function pick(obj: any, keys: readonly string[]) {
   return out;
 }
 
-const newId = () => new (require("mongoose").Types.ObjectId)();
+const newId = () => new mongoose.Types.ObjectId();
 
 /**
  * باني الكورسات: كل عمليات الشجرة في نقطة واحدة.

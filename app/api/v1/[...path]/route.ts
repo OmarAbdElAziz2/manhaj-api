@@ -12,6 +12,7 @@ import { listExams, createExam, publishExam, submitAttempt, watch, analytics, pa
 import { builderOp } from "@/lib/api-builder";
 import { meetings, createMeeting, updateMeeting, deleteMeeting, joinMeeting } from "@/lib/api-meetings";
 import { myQuestions, answerQuestion, dismissQuestion } from "@/lib/api-qa";
+import { adminStudents, adminTeachers, adminRevenue, adminTenantUpdate, adminUserUpdate } from "@/lib/api-admin";
 
 export const runtime = "nodejs";
 
@@ -119,6 +120,11 @@ async function handle(req: Request, method: string) {
     if (a === "meetings" && b && method === "PATCH") return await updateMeeting(ctx, b);
     if (a === "meetings" && b && method === "DELETE") return await deleteMeeting(ctx, b);
     if (a === "admin" && b === "overview") return await adminOverview(ctx);
+    if (a === "admin" && b === "students") return await adminStudents(ctx);
+    if (a === "admin" && b === "teachers") return await adminTeachers(ctx);
+    if (a === "admin" && b === "revenue") return await adminRevenue(ctx);
+    if (a === "admin" && b === "tenant" && method === "PATCH") return await adminTenantUpdate(ctx);
+    if (a === "admin" && b === "user" && method === "PATCH") return await adminUserUpdate(ctx);
     return err("NOT_FOUND", 404);
   } catch (e: any) {
     const msg = String(e?.message || e);
