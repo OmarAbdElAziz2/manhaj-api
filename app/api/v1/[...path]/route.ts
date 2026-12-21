@@ -11,6 +11,7 @@ import { assignments, createAssignment, submitAssignment, gradeSubmission, quest
 import { listExams, createExam, publishExam, submitAttempt, watch, analytics, paymentIntent, confirmPayment, redeemVoucher, parentsAction, adminOverview } from "@/lib/api-more";
 import { builderOp } from "@/lib/api-builder";
 import { meetings, createMeeting, updateMeeting, deleteMeeting, joinMeeting } from "@/lib/api-meetings";
+import { myQuestions, answerQuestion, dismissQuestion } from "@/lib/api-qa";
 
 export const runtime = "nodejs";
 
@@ -88,6 +89,9 @@ async function handle(req: Request, method: string) {
     if (a === "tutor" && b === "insights") return await tutorInsights(ctx);
     if (a === "tutor" && b === "providers") return await providerInfo(ctx);
     if (a === "tutor" && b === "cap") return await setUsageCap(ctx);
+    if (a === "tutor" && b === "my") return await myQuestions(ctx);
+    if (a === "tutor" && b === "answer") return await answerQuestion(ctx, ctx.body.questionId);
+    if (a === "tutor" && b === "dismiss") return await dismissQuestion(ctx, ctx.body.questionId);
     if (a === "assignments" && !b) return method === "GET" ? await assignments(ctx) : await createAssignment(ctx);
     if (a === "assignments" && b && c === "submissions") return await submitAssignment(ctx, b);
     if (a === "submissions" && b && c === "grade") return await gradeSubmission(ctx, b);

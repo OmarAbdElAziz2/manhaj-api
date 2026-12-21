@@ -168,6 +168,7 @@ const tutorSchema = new Schema({
   question: String, answer: String,
   citations: [{ lessonId: Schema.Types.ObjectId, title: String, snippet: String }],
   answered: Boolean, escalated: Boolean, mode: String, provider: String,
+  answeredBy: Schema.Types.ObjectId, answeredAt: Date,
   tokensIn: Number, tokensOut: Number, at: { type: Date, default: Date.now },
 }, opts);
 tutorSchema.index({ tenantId: 1, at: -1 });
