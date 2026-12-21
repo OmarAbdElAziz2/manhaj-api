@@ -108,18 +108,39 @@ export async function authAction(action: string, ctx: Ctx) {
 
   if (action === "login") {
     const { email, password, tenantSlug } = ctx.body;
-    let tid: string | null = null;
     if (tenantSlug) {
       const t = await runAs({ tenantId: null, userId: "login", role: "platform_admin" }, () => M.Tenant.findOne({ slug: tenantSlug }));
       if (!t) return err("TENANT_NOT_FOUND", 404);
-      tid = String(t._id);
+      const tid = String(t._id);
+      const user = await runAs({ tenantId: tid, userId: "login", role: "platform_admin" }, () =>
+        M.User.findOne({ email }).select("+passwordHash"));
+      if (!user || !verifyPassword(password, user.passwordHash)) return err("INVALID_CREDENTIALS", 401);
+      if (String(user.tenantId) !== tid) return err("WRONG_TENANT", 403);
+      const token = await openSession(String(user._id), user.tenantId ? String(user.tenantId) : null, user.role);
+      return ok({ userId: String(user._id), tenantId: user.tenantId ? String(user.tenantId) : null, role: user.role, token });
     }
-    const user = await runAs({ tenantId: tid, userId: "login", role: "platform_admin" }, () =>
-      M.User.findOne({ email }).select("+passwordHash"));
-    if (!user || !verifyPassword(password, user.passwordHash)) return err("INVALID_CREDENTIALS", 401);
-    if (tid && String(user.tenantId) !== tid) return err("WRONG_TENANT", 403);
+    // من غير كود أكاديمية: مطابقة بالإيميل + الباسورد على مستوى المنصة.
+    // لو نفس الإيميل متسجل في أكتر من أكاديمية، بنطلب الكود بدل ما نختار واحد عشوائي.
+    const candidates = await runAs({ tenantId: null, userId: "login", role: "platform_admin" }, () =>
+      M.User.find({ email }).select("+passwordHash")) as any[];
+    const matches = candidates.filter((u) => verifyPassword(password, u.passwordHash) && u.active !== false);
+    if (!matches.length) return err("INVALID_CREDENTIALS", 401);
+    if (matches.length > 1) return err("AMBIGUOUS_EMAIL", 409, { hint: "الإيميل ده متسجل في أكتر من أكاديمية — اكتب كود الأكاديمية." });
+    const user = matches[0];
     const token = await openSession(String(user._id), user.tenantId ? String(user.tenantId) : null, user.role);
     return ok({ userId: String(user._id), tenantId: user.tenantId ? String(user.tenantId) : null, role: user.role, token });
+  }
+
+  if (action === "password") {
+    const s = await requireUser();
+    if (!s) return err("UNAUTHENTICATED", 401);
+    const next = String(ctx.body.password || "");
+    if (next.length < 6) return err("INVALID_INPUT", 400);
+    const u: any = await runAs({ tenantId: s.tenantId, userId: s.userId, role: s.role }, () => M.User.findById(s.userId));
+    if (!u) return err("NOT_FOUND", 404);
+    u.passwordHash = hashPassword(next);
+    await u.save();
+    return ok({ changed: true });
   }
 
   if (action === "logout") { clearSessionCookie(); return ok({}); }
