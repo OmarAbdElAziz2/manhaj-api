@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { M } from "@/lib/models";
 import { runAs } from "@/lib/tenant";
+import { connect } from "@/lib/db";
 import { TEMPLATES } from "@/lib/site";
 
 export const dynamic = "force-dynamic";
@@ -15,6 +16,7 @@ async function baseUrl() {
 }
 
 async function load(slug: string, courseId: string) {
+  await connect();
   const admin = { tenantId: null, userId: "public", role: "platform_admin" as const };
   const tenant: any = await runAs(admin, () => M.Tenant.findOne({ slug }).lean());
   if (!tenant) return null;

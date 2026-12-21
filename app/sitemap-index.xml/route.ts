@@ -1,10 +1,12 @@
 import { M } from "@/lib/models";
 import { runAs } from "@/lib/tenant";
+import { connect } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(req: Request) {
   const host = new URL(req.url).host;
+  await connect();
   const admin = { tenantId: null, userId: "public", role: "platform_admin" as const };
   const tenants: any[] = await runAs(admin, () => M.Tenant.find({}).select("slug site").lean()) as any[];
   const live = tenants.filter((t) => t.site?.published);

@@ -1,6 +1,7 @@
 import { M } from "./models";
 import { inTenant, ok, err, needRole, type Ctx } from "./api-core";
 import { runAs } from "./tenant";
+import { connect } from "./db";
 
 /* ============================ قوالب الموقع ============================ */
 export type TemplateId = "nour" | "layl" | "madrasa" | "markaz" | "souq" | "aqlam";
@@ -222,6 +223,7 @@ export type PublicSite = {
 };
 
 export async function loadPublicSite(slug: string): Promise<PublicSite | null> {
+  await connect();
   const admin = { tenantId: null, userId: "public", role: "platform_admin" as const };
   const tenant: any = await runAs(admin, () => M.Tenant.findOne({ slug }).lean());
   if (!tenant) return null;

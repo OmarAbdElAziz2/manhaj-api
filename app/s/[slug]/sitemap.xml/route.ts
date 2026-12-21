@@ -1,9 +1,11 @@
 import { M } from "@/lib/models";
 import { runAs } from "@/lib/tenant";
+import { connect } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(req: Request, { params }: { params: { slug: string } }) {
+  await connect();
   const admin = { tenantId: null, userId: "public", role: "platform_admin" as const };
   const tenant: any = await runAs(admin, () => M.Tenant.findOne({ slug: params.slug }).lean());
   const host = new URL(req.url).host;
