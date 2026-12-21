@@ -1,0 +1,139 @@
+import crypto from "node:crypto";
+import { M } from "./models";
+import { inTenant, ok, err, needRole, type Ctx } from "./api-core";
+
+const isId = (v: any) => /^[a-f\d]{24}$/i.test(String(v || ""));
+
+const newRoom = (tenantId: string) =>
+  `manhaj-${String(tenantId).slice(-6)}-${crypto.randomBytes(9).toString("hex")}`;
+
+async function myStudentId(ctx: Ctx): Promise<string | null> {
+  const u: any = await M.User.findById(ctx.user!.userId).lean();
+  return u?.studentId ? String(u.studentId) : null;
+}
+
+async function canJoin(ctx: Ctx, m: any, studentId: string | null) {
+  if (!studentId) return false;
+  if (m.audience === "all") return true;
+  if (m.audience === "students") return (m.studentIds || []).some((id: any) => String(id) === studentId);
+  if (m.audience === "course") {
+    const enr = await M.Enrollment.findOne({ courseId: m.courseId, studentId }).lean();
+    return !!enr;
+  }
+  return false;
+}
+
+/** قائمة الاجتماعات: المدرس يشوف الكل، الطالب يشوف اللي موجّه له بس */
+export async function meetings(ctx: Ctx) {
+  return inTenant(ctx, async () => {
+    const u = ctx.user!;
+    const all: any[] = await M.Meeting.find({}).sort({ startsAt: -1 }).lean() as any[];
+    const courses: any[] = await M.Course.find({}).select("title chapters units lessons").lean() as any[];
+    const title = (cid: any) => courses.find((c) => String(c._id) === String(cid))?.title ?? null;
+
+    if (u.role === "teacher" || u.role === "platform_admin") {
+      const students: any[] = await M.Student.find({}).lean() as any[];
+      const nameOf = (sid: any) => students.find((s) => String(s._id) === String(sid))?.name ?? "طالب";
+      return ok({
+        meetings: all.map((m) => ({
+          ...m,
+          courseTitle: title(m.courseId),
+          audienceCount: (m.audience === "all") ? students.length : (m.studentIds || []).length,
+          attendanceCount: (m.attendance || []).length,
+          attendance: (m.attendance || []).map((a: any) => ({ studentId: String(a.studentId), name: nameOf(a.studentId), joinedAt: a.joinedAt })),
+          studentNames: (m.studentIds || []).map((id: any) => nameOf(id)),
+        })),
+        students: students.map((s) => ({ _id: String(s._id), name: s.name, grade: s.grade })),
+        courses: courses.map((c) => ({ _id: String(c._id), title: c.title })),
+      });
+    }
+
+    const sid = await myStudentId(ctx);
+    const mine = [];
+    for (const m of all) {
+      if (await canJoin(ctx, m, sid)) mine.push({ ...m, courseTitle: title(m.courseId) });
+    }
+    return ok({ meetings: mine });
+  });
+}
+
+export async function createMeeting(ctx: Ctx) {
+  return inTenant(ctx, async () => {
+    if (!needRole(ctx, "teacher")) return err("FORBIDDEN", 403);
+    const b = ctx.body;
+    const title = String(b.title || "").trim();
+    if (!title) return err("TITLE_REQUIRED", 400);
+    const audience = ["all", "course", "students"].includes(b.audience) ? b.audience : "course";
+    if (audience === "course" && !isId(b.courseId)) return err("COURSE_REQUIRED", 400);
+    const startsAt = b.startsAt ? new Date(b.startsAt) : new Date();
+    const m = await M.Meeting.create({
+      title,
+      agenda: b.agenda ? String(b.agenda) : "",
+      courseId: isId(b.courseId) ? b.courseId : null,
+      audience,
+      studentIds: Array.isArray(b.studentIds) ? b.studentIds.filter(isId) : [],
+      startsAt,
+      durationMin: Number(b.durationMin) > 0 ? Number(b.durationMin) : 45,
+      provider: b.provider === "zoom" ? "zoom" : "jitsi",
+      room: newRoom(String(ctx.user!.tenantId)),
+      status: "scheduled",
+      createdBy: ctx.user!.userId,
+      attendance: [],
+    });
+    return ok({ meeting: m }, 201);
+  });
+}
+
+export async function updateMeeting(ctx: Ctx, id: string) {
+  return inTenant(ctx, async () => {
+    if (!needRole(ctx, "teacher")) return err("FORBIDDEN", 403);
+    if (!isId(id)) return err("NOT_FOUND", 404);
+    const m: any = await M.Meeting.findById(id);
+    if (!m) return err("NOT_FOUND", 404);
+    const b = ctx.body;
+    if (b.title !== undefined) m.title = String(b.title);
+    if (b.agenda !== undefined) m.agenda = String(b.agenda);
+    if (b.startsAt !== undefined) m.startsAt = new Date(b.startsAt);
+    if (b.durationMin !== undefined) m.durationMin = Number(b.durationMin) || 45;
+    if (b.audience !== undefined && ["all", "course", "students"].includes(b.audience)) m.audience = b.audience;
+    if (b.studentIds !== undefined && Array.isArray(b.studentIds)) m.studentIds = b.studentIds.filter(isId);
+    if (b.courseId !== undefined && isId(b.courseId)) m.courseId = b.courseId;
+    if (b.status !== undefined && ["scheduled", "live", "ended"].includes(b.status)) {
+      m.status = b.status;
+      if (b.status === "ended") m.endedAt = new Date();
+    }
+    await m.save();
+    return ok({ meeting: m });
+  });
+}
+
+export async function deleteMeeting(ctx: Ctx, id: string) {
+  return inTenant(ctx, async () => {
+    if (!needRole(ctx, "teacher")) return err("FORBIDDEN", 403);
+    if (!isId(id)) return err("NOT_FOUND", 404);
+    const m = await M.Meeting.findByIdAndDelete(id);
+    if (!m) return err("NOT_FOUND", 404);
+    return ok({ deleted: true });
+  });
+}
+
+/** دخول الغرفة: بيتأكد إن الطالب مطرود على القائمة، وبيسجّل الحضور */
+export async function joinMeeting(ctx: Ctx, id: string) {
+  return inTenant(ctx, async () => {
+    if (!isId(id)) return err("NOT_FOUND", 404);
+    const m: any = await M.Meeting.findById(id);
+    if (!m) return err("NOT_FOUND", 404);
+    if (m.status === "ended") return err("MEETING_ENDED", 409);
+    const u = ctx.user!;
+    if (u.role === "teacher" || u.role === "platform_admin") {
+      return ok({ room: m.room, provider: m.provider, title: m.title, role: "moderator", meeting: m });
+    }
+    const sid = await myStudentId(ctx);
+    if (!(await canJoin(ctx, m, sid))) return err("NOT_INVITED", 403);
+    if (!(m.attendance || []).some((a: any) => String(a.studentId) === sid)) {
+      m.attendance.push({ studentId: sid, joinedAt: new Date() });
+      await m.save();
+    }
+    return ok({ room: m.room, provider: m.provider, title: m.title, role: "participant", meeting: m });
+  });
+}

@@ -29,10 +29,21 @@ const userSchema = new Schema({
 const courseSchema = new Schema({
   title: String, subtitle: String, grade: String, subject: String,
   price: { type: Number, default: 0 }, published: { type: Boolean, default: false },
+  currency: { type: String, default: "EGP" },
+  discountPercent: { type: Number, default: 0 },
+  cap: { type: Number, default: 0 },
+  startsAt: Date, endsAt: Date,
+  certificate: { type: Boolean, default: false },
+  visibility: { type: String, enum: ["public", "link"], default: "public" },
+  cover: String, description: String, level: String, language: { type: String, default: "ar" },
+  outcomes: [String], faq: [{ q: String, a: String }],
+  dripMode: { type: String, default: "open" },
+  instructor: { name: String, bio: String, avatar: String },
   chapters: [{ title: String, order: Number }],
   units: [{ title: String, order: Number, chapterId: Schema.Types.ObjectId, drip: { type: String, default: "sequential" }, unlockAt: Date }],
   lessons: [{ title: String, order: Number, unitId: Schema.Types.ObjectId, kind: { type: String, default: "video" },
     durationSec: { type: Number, default: 0 }, published: { type: Boolean, default: false }, free: Boolean, videoKey: String, content: String,
+    summary: String, completionRule: { type: String, default: "watch90" },
     checkpoints: [{ atSec: Number, question: String, choices: [String], answer: Number }] }],
 }, opts);
 courseSchema.index({ tenantId: 1, published: 1 });
@@ -232,8 +243,24 @@ const contestEntrySchema = new Schema({
 }, opts);
 contestEntrySchema.index({ tenantId: 1, contestId: 1, studentId: 1 }, { unique: true });
 
+const meetingSchema = new Schema({
+  title: String, agenda: String,
+  courseId: Schema.Types.ObjectId,
+  startsAt: Date, durationMin: { type: Number, default: 45 },
+  provider: { type: String, enum: ["jitsi", "zoom"], default: "jitsi" },
+  room: String,
+  audience: { type: String, enum: ["all", "course", "students"], default: "course" },
+  studentIds: [Schema.Types.ObjectId],
+  status: { type: String, enum: ["scheduled", "live", "ended"], default: "scheduled" },
+  createdBy: Schema.Types.ObjectId,
+  endedAt: Date, recordingUrl: String,
+  attendance: [{ studentId: Schema.Types.ObjectId, joinedAt: Date }],
+}, opts);
+meetingSchema.index({ tenantId: 1, startsAt: -1 });
+
 export const M = {
   Tenant: make("Tenant", tenantSchema, false),
+  Meeting: make("Meeting", meetingSchema),
   Contest: make("Contest", contestSchema),
   ContestEntry: make("ContestEntry", contestEntrySchema),
   User: make("User", userSchema),

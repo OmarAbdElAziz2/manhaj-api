@@ -9,6 +9,8 @@ import { wallet, requestPayout, decidePayout, adminPayouts, platformMoney } from
 import { indexCourse, ask, escalate, tutorQueue, tutorInsights, providerInfo, setUsageCap } from "@/lib/tutor";
 import { assignments, createAssignment, submitAssignment, gradeSubmission, questions, addQuestion, examFromBank, coupons, createCoupon, redeemCoupon, createInstallments, payInstallment } from "@/lib/api-extras";
 import { listExams, createExam, publishExam, submitAttempt, watch, analytics, paymentIntent, confirmPayment, redeemVoucher, parentsAction, adminOverview } from "@/lib/api-more";
+import { builderOp } from "@/lib/api-builder";
+import { meetings, createMeeting, updateMeeting, deleteMeeting, joinMeeting } from "@/lib/api-meetings";
 
 export const runtime = "nodejs";
 
@@ -41,6 +43,7 @@ async function handle(req: Request, method: string) {
     if (a === "students" && !b) return await listStudents(ctx);
     if (a === "courses" && !b) return method === "GET" ? await listCourses(ctx) : await createCourse(ctx);
     if (a === "courses" && b && c === "tree") return await treeOp(ctx, b);
+    if (a === "courses" && b && c === "builder") return await builderOp(ctx, b);
     if (a === "courses" && b && c === "installments") return await createInstallments(ctx, b);
     if (a === "courses" && b) return await getCourse(ctx, b);
     if (a === "exams" && !b) return method === "GET" ? await listExams(ctx) : await createExam(ctx);
@@ -107,6 +110,10 @@ async function handle(req: Request, method: string) {
     if (a === "admin" && b === "cleanup") return await cleanupTestData(ctx);
     if (a === "enrollments" && !b) return await enroll(ctx);
     if (a === "enrollments" && b && c === "pay-installment") return await payInstallment(ctx, b);
+    if (a === "meetings" && !b) return method === "GET" ? await meetings(ctx) : await createMeeting(ctx);
+    if (a === "meetings" && b && c === "join") return await joinMeeting(ctx, b);
+    if (a === "meetings" && b && method === "PATCH") return await updateMeeting(ctx, b);
+    if (a === "meetings" && b && method === "DELETE") return await deleteMeeting(ctx, b);
     if (a === "admin" && b === "overview") return await adminOverview(ctx);
     return err("NOT_FOUND", 404);
   } catch (e: any) {
