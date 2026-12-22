@@ -418,10 +418,29 @@ export async function dedupeCertificates(ctx: Ctx) {
     const rows: any[] = await asAdmin(() => (M.Certificate as any).find({}).sort({ issuedAt: 1, _id: 1 }).lean()) as any[];
     const keep = new Map<string, string>();
     const drop: string[] = [];
+    // تجميع بالطالب الأول: الشهادات القديمة اتعملت من غير courseId، فلو الطالب عنده كورس واحد
+    // بنعتبر الشهادة اللي من غير كورس نفس الكورس — ونسيب الأقدم زي ما الطالب شافها
+    const byStudent = new Map<string, any[]>();
     for (const c of rows) {
-      const key = `${String(c.tenantId)}:${String(c.studentId)}:${String(c.courseId || "")}`;
-      if (!keep.has(key)) { keep.set(key, String(c._id)); continue; }
-      drop.push(String(c._id));
+      const sk = `${String(c.tenantId)}:${String(c.studentId)}`;
+      byStudent.set(sk, [...(byStudent.get(sk) || []), c]);
+    }
+    for (const [, list] of byStudent) {
+      const courseKeys = new Set(list.map((c) => String(c.courseId || c.courseTitle || "")));
+      const sameCourse = courseKeys.size <= 1 || list.some((c) => !c.courseId);
+      if (sameCourse) {
+        const oldest = list[0];
+        keep.set(`solo:${String(oldest._id)}`, String(oldest._id));
+        for (const c of list.slice(1)) drop.push(String(c._id));
+        continue;
+      }
+      const seen = new Set<string>();
+      for (const c of list) {
+        const key = String(c.courseId || c.courseTitle || "");
+        if (seen.has(key)) { drop.push(String(c._id)); continue; }
+        seen.add(key);
+        keep.set(key, String(c._id));
+      }
     }
     if (drop.length) await asAdmin(() => (M.Certificate as any).deleteMany({ _id: { $in: drop } }));
     return ok({ total: rows.length, kept: keep.size, deleted: drop.length });
