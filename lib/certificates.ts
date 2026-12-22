@@ -23,9 +23,18 @@ const STYLE_NAME_EN: Record<string, string> = {
   "كلاسيكي": "Classic", "مودرن": "Modern", "أطفال": "Kids",
   "ذهبي": "Gold", "بسيط": "Minimal", "قرآن": "Quran",
 };
+const TEMPLATE_TITLE_EN: Record<string, string> = {
+  "شهادة إتمام": "Certificate of completion",
+  "شهادة حضور": "Certificate of attendance",
+  "شهادة تفوق": "Certificate of excellence",
+  "شهادة شكر": "Certificate of appreciation",
+  "شهادة مشاركة": "Certificate of participation",
+  "شهادة جديدة": "New certificate",
+};
 function templateNameEn(name?: string, style?: string): string {
   const raw = String(name || "").trim();
   if (!raw) return "";
+  if (TEMPLATE_TITLE_EN[raw]) return TEMPLATE_TITLE_EN[raw];
   const m = raw.match(/^شهادة\s+(.+)$/);
   const key = (m ? m[1] : raw).trim();
   const byName = STYLE_NAME_EN[key];
