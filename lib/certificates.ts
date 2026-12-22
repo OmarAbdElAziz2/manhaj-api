@@ -18,6 +18,23 @@ export const CERT_STYLES = [
   { id: "quran", name: "قرآن", nameEn: "Quran", brandColor: "#065f46", accentColor: "#d4af37", font: "serif", desc: "زخرفة إسلامية هادئة", descEn: "A calm Islamic ornament" },
 ];
 
+/** اسم القالب بالإنجليزي للقوالب القديمة اللي اتخزنت قبل ما nameEn يتضاف — من غير أي كتابة في الداتابيز */
+const STYLE_NAME_EN: Record<string, string> = {
+  "كلاسيكي": "Classic", "مودرن": "Modern", "أطفال": "Kids",
+  "ذهبي": "Gold", "بسيط": "Minimal", "قرآن": "Quran",
+};
+function templateNameEn(name?: string, style?: string): string {
+  const raw = String(name || "").trim();
+  if (!raw) return "";
+  const m = raw.match(/^شهادة\s+(.+)$/);
+  const key = (m ? m[1] : raw).trim();
+  const byName = STYLE_NAME_EN[key];
+  if (byName) return `Certificate — ${byName}`;
+  const byStyle = CERT_STYLES.find((s) => s.id === style);
+  if (byStyle && byStyle.name === key) return `Certificate — ${byStyle.nameEn}`;
+  return "";
+}
+
 function newSerial() {
   const stamp = Date.now().toString(36).toUpperCase();
   const rnd = Math.random().toString(36).slice(2, 6).toUpperCase();
@@ -202,7 +219,7 @@ export async function certificatesList(ctx: Ctx) {
         return {
           id: String(c._id), serial: c.serial, studentName: c.studentName, courseTitle: c.courseTitle,
           title: c.title, scoreText: c.scoreText, issuedAt: c.issuedAt,
-          template: t ? { id: String(t._id), name: t.name, nameEn: t.nameEn || "", style: t.style } : null,
+          template: t ? { id: String(t._id), name: t.name, nameEn: t.nameEn || templateNameEn(t.name, t.style), style: t.style } : null,
           verifyUrl: `/verify/?code=${c.serial}`,
         };
       }),
@@ -226,7 +243,7 @@ export async function verifyCertificate(ctx: Ctx) {
       serial: cert.serial, student: cert.studentName, course: cert.courseTitle,
       academy: tenant?.name || cert.academyName, title: cert.title,
       score: cert.scoreText, issuedAt: cert.issuedAt,
-      template: tpl ? { name: tpl.name, nameEn: tpl.nameEn || "", style: tpl.style, brandColor: tpl.brandColor, accentColor: tpl.accentColor } : null,
+      template: tpl ? { name: tpl.name, nameEn: tpl.nameEn || templateNameEn(tpl.name, tpl.style), style: tpl.style, brandColor: tpl.brandColor, accentColor: tpl.accentColor } : null,
     },
   });
 }
