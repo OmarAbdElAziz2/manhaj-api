@@ -172,7 +172,7 @@ async function loadOverrides() {
 }
 
 /** الحالة النهائية لكل ميزة لمدرس معيّن */
-export function invalidateFeatureCache() { plansSeededAt = 0; featureCache.clear(); }
+export function invalidateFeatureCache() { plansSeededAt = 0; featureCache.clear(); plansCache = null; overridesCache = null; }
 
 const featureCache = new Map<string, { at: number; value: ResolvedFeatures }>();
 const FEATURES_TTL_MS = 60 * 1000;
@@ -187,11 +187,30 @@ export async function resolveFeatures(tenant: any): Promise<ResolvedFeatures> {
   return value;
 }
 
+/** كاش قصير للباقات والاستثناءات — بيوفر ٢ رحلات داتابيز على كل نداء /features */
+let plansCache: { at: number; plans: any[] } | null = null;
+let overridesCache: { at: number; value: { global: Record<string, boolean>; tenants: Record<string, Record<string, boolean>> } } | null = null;
+const PLAN_CACHE_MS = 5 * 60 * 1000;
+
+async function cachedPlans(admin: any) {
+  if (plansCache && Date.now() - plansCache.at < PLAN_CACHE_MS) return plansCache.plans;
+  const plans: any[] = await runAs(admin, () => (M.Plan as any).find({}).lean()) as any[];
+  plansCache = { at: Date.now(), plans };
+  return plans;
+}
+
+async function cachedOverrides() {
+  if (overridesCache && Date.now() - overridesCache.at < PLAN_CACHE_MS) return overridesCache.value;
+  const value = await loadOverrides();
+  overridesCache = { at: Date.now(), value };
+  return value;
+}
+
 async function resolveFeaturesInner(tenant: any): Promise<ResolvedFeatures> {
   await ensurePlans();
   const admin = { tenantId: null, userId: "system", role: "platform_admin" as const };
-  const plans: any[] = await runAs(admin, () => (M.Plan as any).find({}).lean()) as any[];
-  const { global, tenants } = await loadOverrides();
+  const plans: any[] = await cachedPlans(admin);
+  const { global, tenants } = await cachedOverrides();
   const planSlug = String(tenant?.plan || "free");
   const isTrial = planSlug === "trial";
   // التجريبية = نفس ميزات المجانية + اللي معلّم إنه متاح للتجربة
