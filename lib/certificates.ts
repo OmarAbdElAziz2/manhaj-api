@@ -139,10 +139,10 @@ export async function issueCertificates(ctx: Ctx) {
     for (const sid of studentIds) {
       const student: any = await asAdmin(() => (M.Student as any).findById(sid).lean());
       if (!student || String(student.tenantId) !== tid) { skipped.push(sid); continue; }
-      const existing: any = await asAdmin(() => (M.Certificate as any).findOne({
-        tenantId: tid, studentId: sid, templateId,
-        ...(courseId ? { courseId } : {}),
-      }).lean());
+      // شهادة واحدة لكل (طالب + كورس) مهما اختلف القالب
+      const existing: any = await asAdmin(() => (M.Certificate as any).findOne(
+        courseId ? { tenantId: tid, studentId: sid, courseId } : { tenantId: tid, studentId: sid, templateId }
+      ).lean());
       if (existing) { skipped.push(sid); continue; }
 
       let scoreText = "";
@@ -288,19 +288,26 @@ export async function autoIssueForCourse(tenantId: string, studentId: string, co
     let made = 0;
     for (const tpl of tpls) {
       if (tpl.ruleCourseId && String(tpl.ruleCourseId) !== String(courseId)) continue;
-      const existing: any = await asAdmin(() => (M.Certificate as any).findOne({ tenantId, studentId, templateId: tpl._id, courseId }).lean());
+      // شهادة واحدة لكل (طالب + كورس): upsert بيمنع التكرار حتى لو الطلبين وصلوا مع بعض
+      const existing: any = await asAdmin(() => (M.Certificate as any).findOne({ tenantId, studentId, courseId }).lean());
       if (existing) continue;
       const vars = {
         student: student.name || "", academy: tenant?.name || "", course: course?.title || "",
         date: new Date().toISOString().slice(0, 10), score: "", teacher: tpl.signatureName || "",
       };
-      await asAdmin(() => (M.Certificate as any).create({
-        tenantId, studentId, courseId, templateId: tpl._id, serial: newSerial(),
-        title: fillTemplate(tpl.title || "شهادة", vars),
-        studentName: student.name || "", academyName: tenant?.name || "",
-        courseTitle: course?.title || "", source: "auto", issuedAt: new Date(),
-      }));
-      made++;
+      const res: any = await asAdmin(() => (M.Certificate as any).findOneAndUpdate(
+        { tenantId, studentId, courseId },
+        {
+          $setOnInsert: {
+            tenantId, studentId, courseId, templateId: tpl._id, serial: newSerial(),
+            title: fillTemplate(tpl.title || "شهادة", vars),
+            studentName: student.name || "", academyName: tenant?.name || "",
+            courseTitle: course?.title || "", source: "auto", issuedAt: new Date(),
+          },
+        },
+        { upsert: true, new: false }
+      ));
+      if (!res) made++;
     }
     return made;
   } catch (e: any) {
