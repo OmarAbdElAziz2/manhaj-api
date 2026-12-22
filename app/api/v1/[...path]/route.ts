@@ -288,7 +288,9 @@ async function handle(req: Request, method: string) {
     if (a === "public" && b === "teacher") return await publicTeacher(ctx);
     if (a === "invoices" && !b) return await listInvoices(ctx);
     if (a === "lessons" && b) return await getLesson(ctx, b);
-    if (a === "students" && b) return await getStudent(ctx, b);
+    if (a === "students" && b && !c && method === "GET") return await getStudent(ctx, b);
+    // أي مسار فرعي تاني تحت /students/ مش معروف: 404 بدل ما يرجّع بيانات الطالب
+    if (a === "students" && b && c) return err("NOT_FOUND", 404);
     if (a === "profile") return await getMyProfile(ctx);
     if (a === "me" && b === "overview" && method === "GET") return await meOverview(ctx);
     if (a === "admin" && b === "fix-paidtotal") return await fixPaidTotals(ctx);

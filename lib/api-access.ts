@@ -42,13 +42,7 @@ export async function createCode(ctx: Ctx) {
     const b = ctx.body || {};
 
     // التحقق قبل أي كتابة: العنوان والتاريخ والحد والكورسات
-    const issue = firstIssue([
-      needText(b.label, "label", "عنوان الكود", 2, 80),
-      badDate(b.expiresAt, "expiresAt", "تاريخ الانتهاء", { future: true }),
-      badNum(b.usageCap, "usageCap", "حد الاستخدام", { min: 0, max: 100000, integer: true }),
-    ]);
-    if (issue) return err("INVALID_INPUT", 400, invalid(issue));
-
+    // فحص الكود نفسه الأول: لو فيه رموز الرسالة لازم تتكلم عن الكود مش عن العنوان
     const rawCode = String(b.code ?? "").trim();
     if (rawCode && /[^A-Za-z0-9]/.test(rawCode)) {
       return err("INVALID_CODE", 400, {
@@ -56,6 +50,12 @@ export async function createCode(ctx: Ctx) {
         hint: "الكود فيه رموز — استخدم حروف وأرقام إنجليزي بس.",
       });
     }
+    const issue = firstIssue([
+      needText(b.label, "label", "عنوان الكود", 2, 80),
+      badDate(b.expiresAt, "expiresAt", "تاريخ الانتهاء", { future: true }),
+      badNum(b.usageCap, "usageCap", "حد الاستخدام", { min: 0, max: 100000, integer: true }),
+    ]);
+    if (issue) return err("INVALID_INPUT", 400, invalid(issue));
     let code = normalize(rawCode);
     if (code && (code.length < 4 || code.length > 20)) {
       return err("INVALID_CODE", 400, { fields: { code: "الكود بين ٤ و٢٠ حرف/رقم." }, hint: "طول الكود مش مناسب." });
@@ -186,8 +186,13 @@ export async function redeemCode(ctx: Ctx) {
       student = await M.Student.create({ tenantId, name, email: email || undefined, paid: true });
     }
     if (!user) {
+      // مفيش إيميل؟ لازم emailLower يبقى فريد: فهرس (tenantId + emailLower) فريد،
+      // والقيمة الفاضية بتتصادم مع أي طالب تاني دخل بكود من غير إيميل.
+      const emailLower = email
+        ? email.toLowerCase()
+        : `code-${crypto.randomBytes(9).toString("hex")}@students.manhaj.local`;
       user = await M.User.create({
-        tenantId, role: "student", name, email: email || undefined,
+        tenantId, role: "student", name, email: email || undefined, emailLower,
         passwordHash: hashPassword(crypto.randomBytes(18).toString("hex")),
         studentId: student._id,
       });
