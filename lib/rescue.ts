@@ -9,6 +9,13 @@ import { inTenant, ok, err, needRole, type Ctx } from "./api-core";
  */
 
 const DAY = 864e5;
+/** حفظ إعدادات الأكاديمية: تحديث لو موجود وإنشاء لو مش موجود (عشان tenantId بيتحدد عند الإنشاء) */
+async function saveTenantSetting(key: string, value: any) {
+  const existing: any = await M.TenantSetting.findOne({ key }).select("_id").lean();
+  if (existing) await M.TenantSetting.updateOne({ _id: existing._id }, { $set: { value } });
+  else await M.TenantSetting.create({ key, value });
+}
+
 const isId = (v: any) => /^[a-f\d]{24}$/i.test(String(v || ""));
 const num = (v: any) => (Number.isFinite(Number(v)) ? Number(v) : 0);
 
@@ -46,7 +53,7 @@ const ACTION_KINDS = [
 
 /** إعدادات الأكاديمية: قواعد التقييم + حدود المستويات (بتتحفظ في Setting) */
 async function loadConfig() {
-  const doc: any = await M.Setting.findOne({ key: "rescue.config" }).lean();
+  const doc: any = await M.TenantSetting.findOne({ key: "rescue.config" }).lean();
   const rules: any[] = Array.isArray(doc?.value?.rules) && doc.value.rules.length ? doc.value.rules : DEFAULT_RULES;
   const levels: any[] = Array.isArray(doc?.value?.levels) && doc.value.levels.length ? doc.value.levels : DEFAULT_LEVELS;
   const autoCreate = doc?.value?.autoCreate !== false;
@@ -241,7 +248,7 @@ export async function rescueScan(ctx: Ctx) {
     const { rules, levels } = await loadConfig();
     const byStudent = await computeSignals();
     const out = await upsertCases(byStudent, rules, levels);
-    await M.Setting.updateOne({ key: "rescue.lastScan" }, { $set: { key: "rescue.lastScan", value: { at: new Date().toISOString() } } }, { upsert: true });
+    await saveTenantSetting("rescue.lastScan", { at: new Date().toISOString() });
     return ok(out);
   });
 }
@@ -313,11 +320,11 @@ export async function rescueDashboard(ctx: Ctx) {
     // فحص تلقائي: لو آخر فحص عدّى ٦ ساعات بنفحص قبل ما نعرض اللوحة (بيتخطى أي خطأ بهدوء)
     let autoScan: any = null;
     try {
-      const last: any = await M.Setting.findOne({ key: "rescue.lastScan" }).lean();
+      const last: any = await M.TenantSetting.findOne({ key: "rescue.lastScan" }).lean();
       const lastAt = last?.value?.at ? new Date(last.value.at).getTime() : 0;
       if (Date.now() - lastAt > 6 * 3600e3) {
         autoScan = await upsertCases(await computeSignals(), rules, levels);
-        await M.Setting.updateOne({ key: "rescue.lastScan" }, { $set: { key: "rescue.lastScan", value: { at: new Date().toISOString() } } }, { upsert: true });
+        await saveTenantSetting("rescue.lastScan", { at: new Date().toISOString() });
       }
     } catch {}
     const cases: any[] = await M.RescueCase.find({}).sort({ detectedAt: -1 }).limit(300).lean() as any[];
@@ -385,7 +392,7 @@ export async function rescueRules(ctx: Ctx) {
               .filter((l: any) => l && l.key)
               .map((l: any) => ({ key: String(l.key), label: String(l.label || SEVERITY_LABEL[l.key] || l.key), min: Math.max(0, Math.min(100, num(l.min))) }))
           : DEFAULT_LEVELS;
-        await M.Setting.updateOne({ key: "rescue.config" }, { $set: { key: "rescue.config", value: { rules: clean, levels, autoCreate: body.autoCreate !== false } } }, { upsert: true });
+        await saveTenantSetting("rescue.config", { rules: clean, levels, autoCreate: body.autoCreate !== false });
         return ok({ rules: clean, levels });
       }
       return err("RULES_REQUIRED", 400);

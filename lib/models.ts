@@ -519,6 +519,13 @@ const questionSkillSchema = new Schema({
 }, opts);
 questionSkillSchema.index({ tenantId: 1, examId: 1, qIndex: 1 }, { unique: true });
 
+/** إعدادات خاصة بكل أكاديمية (مشتركة على مستوى المنصة لأ) */
+const tenantSettingSchema = new Schema({
+  key: String,
+  value: Schema.Types.Mixed,
+}, opts);
+tenantSettingSchema.index({ tenantId: 1, key: 1 }, { unique: true });
+
 const rescueRuleSchema = new Schema({
   key: String,
   label: String,
@@ -610,6 +617,7 @@ export const M = {
   Deck: make("Deck", deckSchema),
   Setting: make("Setting", settingSchema, false),
   ContentVersion: make("ContentVersion", contentVersionSchema),
+  TenantSetting: make("TenantSetting", tenantSettingSchema),
   Skill: make("Skill", skillSchema),
   LessonSkill: make("LessonSkill", lessonSkillSchema),
   QuestionSkill: make("QuestionSkill", questionSkillSchema),

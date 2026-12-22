@@ -11,6 +11,13 @@ import { computeMastery } from "./mastery";
 
 const DAY = 864e5;
 const num = (v: any) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+/** حفظ إعدادات تقرير ولي الأمر (tenantId بيتحدد عند الإنشاء) */
+async function saveTenantSetting(key: string, value: any) {
+  const existing: any = await M.TenantSetting.findOne({ key }).select("_id").lean();
+  if (existing) await M.TenantSetting.updateOne({ _id: existing._id }, { $set: { value } });
+  else await M.TenantSetting.create({ key, value });
+}
+
 
 export const DEFAULT_REPORT_SETTINGS = {
   enabled: true,
@@ -38,7 +45,7 @@ async function childIds(ctx: Ctx): Promise<string[]> {
 }
 
 async function loadSettings() {
-  const doc: any = await M.Setting.findOne({ key: "parent.report" }).lean();
+  const doc: any = await M.TenantSetting.findOne({ key: "parent.report" }).lean();
   const v = doc?.value || {};
   return {
     ...DEFAULT_REPORT_SETTINGS,
@@ -62,7 +69,7 @@ export async function reportSettings(ctx: Ctx) {
         sections: { ...current.sections, ...(typeof b.sections === "object" && b.sections ? b.sections : {}) },
         note: b.note !== undefined ? String(b.note).slice(0, 500) : current.note,
       };
-      await M.Setting.updateOne({ key: "parent.report" }, { $set: { key: "parent.report", value: next } }, { upsert: true });
+      await saveTenantSetting("parent.report", next);
       return ok({ settings: next });
     }
     return ok({ settings: await loadSettings(), defaults: DEFAULT_REPORT_SETTINGS });
