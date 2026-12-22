@@ -109,6 +109,7 @@ export const PLAN_EN: Record<string, { name: string; tagline: string }> = {
   basic: { name: "Basic plan", tagline: "3 courses and 150 students with certificates and contests" },
   pro: { name: "Pro plan", tagline: "10 courses and 500 students with live classes and tools" },
   enterprise: { name: "Enterprise plan", tagline: "Unlimited courses and students with team access" },
+  centre: { name: "Centre plan", tagline: "For centres and the larger academies" },
 };
 
 export const DEFAULT_PLANS = [
