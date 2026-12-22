@@ -1,11 +1,26 @@
 import crypto from "node:crypto";
 import { M } from "./models";
 import { inTenant, ok, err, needRole, type Ctx } from "./api-core";
+import { meetingJwt, isOwnMeetingServer } from "./meeting-jwt";
 
 const isId = (v: any) => /^[a-f\d]{24}$/i.test(String(v || ""));
 
+/** سيرفر المكالمات الافتراضي: سيرفر عام بيفتح من غير تسجيل، والأكاديمية تقدر تحط سيرفرها */
+const DEFAULT_MEETING_DOMAIN = (process.env.MEETING_DOMAIN || "meet.ffmuc.net").trim().toLowerCase();
+
+/** اسم الغرفة لازم يبقى طويل وعشوائي — أي حد يعرف الاسم على سيرفر عام يقدر يدخل */
 const newRoom = (tenantId: string) =>
-  `manhaj-${String(tenantId).slice(-6)}-${crypto.randomBytes(9).toString("hex")}`;
+  `manhaj-${String(tenantId).slice(-6)}-${crypto.randomBytes(12).toString("hex")}`;
+
+async function domainFor(tenantId: any): Promise<string> {
+  try {
+    const t: any = await M.Tenant.findById(tenantId).select("meetingDomain").lean();
+    const d = String(t?.meetingDomain || "").trim().toLowerCase();
+    return d || DEFAULT_MEETING_DOMAIN;
+  } catch {
+    return DEFAULT_MEETING_DOMAIN;
+  }
+}
 
 async function myStudentId(ctx: Ctx): Promise<string | null> {
   const u: any = await M.User.findById(ctx.user!.userId).lean();
@@ -125,8 +140,14 @@ export async function joinMeeting(ctx: Ctx, id: string) {
     if (!m) return err("NOT_FOUND", 404);
     if (m.status === "ended") return err("MEETING_ENDED", 409);
     const u = ctx.user!;
+    const domain = await domainFor(u.tenantId);
     if (u.role === "teacher" || u.role === "platform_admin") {
-      return ok({ room: m.room, provider: m.provider, title: m.title, role: "moderator", meeting: m });
+      // المدرس بيدخل الأول كموديريتور، وده اللي بيفتح الغرفة للطلاب
+      if (!m.hostJoinedAt) { m.hostJoinedAt = new Date(); await m.save(); }
+      const jwt = isOwnMeetingServer(domain)
+        ? meetingJwt({ room: m.room, name: ctx.user!.name || "المدرس", moderator: true, email: ctx.user!.email })
+        : null;
+      return ok({ room: m.room, provider: m.provider, title: m.title, role: "moderator", domain, hostJoined: true, jwt, meeting: m });
     }
     const sid = await myStudentId(ctx);
     if (!(await canJoin(ctx, m, sid))) return err("NOT_INVITED", 403);
@@ -134,6 +155,13 @@ export async function joinMeeting(ctx: Ctx, id: string) {
       m.attendance.push({ studentId: sid, joinedAt: new Date() });
       await m.save();
     }
-    return ok({ room: m.room, provider: m.provider, title: m.title, role: "participant", meeting: m });
+    const stu: any = await M.Student.findById(sid).select("name").lean();
+    const jwt = isOwnMeetingServer(domain)
+      ? meetingJwt({ room: m.room, name: stu?.name || "طالب", moderator: false })
+      : null;
+    return ok({
+      room: m.room, provider: m.provider, title: m.title, role: "participant",
+      domain, hostJoined: !!m.hostJoinedAt, jwt, meeting: m,
+    });
   });
 }

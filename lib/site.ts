@@ -179,6 +179,7 @@ export async function publishSite(ctx: Ctx) {
       publishedBrandColor: site.brandColor,
       publishedAccentColor: site.accentColor,
       publishedLogoText: site.logoText,
+      publishedLogoUrl: site.logoUrl,
       publishedHeroImage: site.heroImage,
       publishedAt: new Date(),
     };
@@ -239,6 +240,7 @@ export async function loadPublicSite(slug: string): Promise<PublicSite | null> {
       brandColor: site.publishedBrandColor || site.brandColor,
       accentColor: site.publishedAccentColor || site.accentColor,
       logoText: site.publishedLogoText || site.logoText,
+      logoUrl: site.publishedLogoUrl || site.logoUrl,
       heroImage: site.publishedHeroImage || site.heroImage,
       seo: site.publishedSeo || site.seo,
       sections: site.publishedSections || site.sections,

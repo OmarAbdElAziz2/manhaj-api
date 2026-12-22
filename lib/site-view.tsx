@@ -74,7 +74,11 @@ export function SiteView({ data, preview = false }: { data: PublicSite; preview?
     <div className="nav">
       <div className="nav-in">
         <a className="logo" href={`/s/${data.tenant.slug}`}>
-          <span className="logo-mark">{site.logoText || data.tenant.name.charAt(0)}</span>
+          {site.logoUrl ? (
+            <img src={site.logoUrl} alt={data.tenant.name} style={{ height: 34, width: "auto", borderRadius: 8 }} />
+          ) : (
+            <span className="logo-mark">{site.logoText || data.tenant.name.charAt(0)}</span>
+          )}
           <span>{data.tenant.name}</span>
         </a>
         <div className="nav-links">

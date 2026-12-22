@@ -1,5 +1,6 @@
 import { M } from "./models";
 import { inTenant, ok, err, needRole, type Ctx } from "./api-core";
+import { runAs } from "./tenant";
 
 /** كل الحسابات بالقرش (أعداد صحيحة) — مفيش كسور عشرية عائمة في الفلوس */
 export const toPiastres = (egp: number) => Math.round(egp * 100);
@@ -24,6 +25,14 @@ export async function recordSale(tenantId: string, paymentId: any, amountEgp: nu
 export async function wallet(ctx: Ctx) {
   return inTenant(ctx, async () => {
     if (!needRole(ctx, "teacher", "platform_admin")) return err("FORBIDDEN", 403);
+    // سدّ أي فرق: أي دفعة مدفوعة في الأكاديمية دي من غير قيد بيع تتضاف قبل ما نحسب الرصيد
+    const paidHere = await M.Payment.find({ status: "paid" }).lean() as any[];
+    const salesHere = await M.LedgerEntry.find({ type: "sale" }).lean() as any[];
+    const haveSale = new Set(salesHere.map((e) => String(e.refId)));
+    for (const p of paidHere) {
+      if (haveSale.has(String(p._id))) continue;
+      await recordSale((p as any).tenantId, (p as any)._id, (p as any).amount || 0, "ترحيل دفعة قديمة للدفتر");
+    }
     const entries = await M.LedgerEntry.find({}).sort({ at: -1 }).lean() as any[];
     const payouts = await M.Payout.find({}).sort({ requestedAt: -1 }).lean() as any[];
     const balance = entries.reduce((n, e) => n + (e.amount || 0), 0);
@@ -83,25 +92,101 @@ export async function adminPayouts(ctx: Ctx) {
   });
 }
 
+const ADMIN_CTX = { tenantId: null, userId: "system", role: "platform_admin" as const };
+const asAdmin = <T>(fn: () => Promise<T> | T) => runAs(ADMIN_CTX, fn);
+
+export type TenantMoney = {
+  id: string; name: string; slug: string; plan: string;
+  gross: number; commission: number; net: number; paidOut: number; owed: number; paidCount: number;
+};
+
+export type MoneySnapshot = {
+  gross: number; commission: number; net: number; paidOut: number; owed: number;
+  paidCount: number; pendingCount: number; pendingAmount: number;
+  tenants: TenantMoney[];
+};
+
+/**
+ * المصدر الوحيد لأرقام الفلوس على مستوى المنصة.
+ * الإجمالي = مجموع المدفوعات المعلّمة «مدفوعة» (مش من الدفتر، عشان أي دفعة قديمة من غير قيد تتحسب).
+ * العمولة = نسبة باقة كل أكاديمية × مدفوعاتها. المستحق = الصافي − التحويلات المنفذة.
+ */
+export async function moneySnapshot(): Promise<MoneySnapshot> {
+  const [tenants, payments, payouts] = (await Promise.all([
+    asAdmin(() => (M.Tenant as any).find({}).lean()),
+    asAdmin(() => (M.Payment as any).find({}).lean()),
+    asAdmin(() => (M.Payout as any).find({}).lean()),
+  ])) as any[][];
+
+  const paid = payments.filter((p) => p.status === "paid");
+  const pending = payments.filter((p) => p.status === "pending");
+  const rows: TenantMoney[] = tenants.map((t) => {
+    const tid = String(t._id);
+    const mine = paid.filter((p) => String(p.tenantId) === tid);
+    const rate = commissionRateFor(t.plan ?? "free");
+    const grossP = mine.reduce((n, p) => n + toPiastres(p.amount || 0), 0);
+    const commP = mine.reduce((n, p) => n + Math.round(toPiastres(p.amount || 0) * rate), 0);
+    const outP = payouts
+      .filter((x) => String(x.tenantId) === tid && x.status === "paid")
+      .reduce((n, x) => n + (x.amount || 0), 0);
+    return {
+      id: tid, name: t.name, slug: t.slug, plan: t.plan ?? "free",
+      gross: toEgp(grossP), commission: toEgp(commP), net: toEgp(grossP - commP),
+      paidOut: toEgp(outP), owed: toEgp(grossP - commP - outP), paidCount: mine.length,
+    };
+  });
+
+  const sum = (k: keyof TenantMoney) => rows.reduce((n, r) => n + toPiastres(Number(r[k]) || 0), 0);
+  return {
+    gross: toEgp(sum("gross")), commission: toEgp(sum("commission")), net: toEgp(sum("net")),
+    paidOut: toEgp(sum("paidOut")), owed: toEgp(sum("owed")),
+    paidCount: paid.length,
+    pendingCount: pending.length,
+    pendingAmount: toEgp(pending.reduce((n, p) => n + toPiastres(p.amount || 0), 0)),
+    tenants: rows,
+  };
+}
+
+let reconciling: Promise<number> | null = null;
+
+/** يسدّ فرق الدفتر: أي دفعة «مدفوعة» من غير قيد بيع تتضاف للدفتر، فمحفظة المدرس تطابق المستحق */
+export function reconcileLedger(): Promise<number> {
+  if (!reconciling) {
+    reconciling = (async () => {
+      const [payments, sales] = (await Promise.all([
+        asAdmin(() => (M.Payment as any).find({ status: "paid" }).lean()),
+        asAdmin(() => (M.LedgerEntry as any).find({ type: "sale" }).lean()),
+      ])) as any[][];
+      const have = new Set(sales.map((e) => String(e.refId)));
+      let fixed = 0;
+      for (const p of payments) {
+        if (have.has(String(p._id))) continue;
+        await asAdmin(() => recordSale(p.tenantId, p._id, p.amount || 0, "ترحيل دفعة قديمة للدفتر"));
+        fixed += 1;
+      }
+      return fixed;
+    })().finally(() => { reconciling = null; });
+  }
+  return reconciling;
+}
+
 export async function platformMoney(ctx: Ctx) {
   return inTenant(ctx, async () => {
     if (!needRole(ctx, "platform_admin")) return err("FORBIDDEN", 403);
-    const tenants = await M.Tenant.find({}).lean() as any[];
-    const rows = [];
-    for (const t of tenants) {
-      const entries = await M.LedgerEntry.find({ tenantId: t._id }).lean() as any[];
-      const gross = entries.filter((e) => e.type === "sale").reduce((n, e) => n + e.amount, 0);
-      const comm = entries.filter((e) => e.type === "commission").reduce((n, e) => n + Math.abs(e.amount), 0);
-      const bal = entries.reduce((n, e) => n + e.amount, 0);
-      rows.push({ tenant: t.name, plan: t.plan, gross: toEgp(gross), commission: toEgp(comm), balance: toEgp(bal) });
-    }
+    const fixed = await reconcileLedger();
+    const s = await moneySnapshot();
     return ok({
-      tenants: rows,
+      tenants: s.tenants.map((t) => ({
+        tenant: t.name, slug: t.slug, plan: t.plan,
+        gross: t.gross, commission: t.commission, net: t.net, balance: t.owed, paidOut: t.paidOut,
+      })),
       totals: {
-        gross: toEgp(rows.reduce((n, r) => n + r.gross * 100, 0)),
-        commission: toEgp(rows.reduce((n, r) => n + r.commission * 100, 0)),
-        owed: toEgp(rows.reduce((n, r) => n + r.balance * 100, 0)),
+        gross: s.gross, commission: s.commission, net: s.net,
+        paidOut: s.paidOut, owed: s.owed,
+        paidCount: s.paidCount, pendingCount: s.pendingCount, pendingAmount: s.pendingAmount,
       },
+      ledgerFixed: fixed,
+      source: "مدفوعات معلّمة «مدفوعة» − عمولة الباقة − التحويلات المنفذة",
     });
   });
 }

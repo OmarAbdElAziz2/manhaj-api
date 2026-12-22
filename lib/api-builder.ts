@@ -1,6 +1,7 @@
 import mongoose from "mongoose";
 import { M } from "./models";
 import { inTenant, ok, err, needRole, type Ctx } from "./api-core";
+import { canPublish } from "./site";
 
 /** الحقول اللي المدرس يقدر يعدّلها في الكورس من باني الكورسات */
 const COURSE_FIELDS = [
@@ -63,6 +64,12 @@ export async function builderOp(ctx: Ctx, courseId: string) {
     }
 
     if (op === "publishCourse") {
+      if (b.published) {
+        const tenant: any = await M.Tenant.findById(ctx.user!.tenantId).lean();
+        if (!(await canPublish(tenant))) {
+          return err("SUBSCRIPTION_REQUIRED", 402, { hint: "لازم تفعّل الباقة المجانية قبل ما تنشر كورس." });
+        }
+      }
       course.published = !!b.published;
       await course.save();
       return ok({ course });

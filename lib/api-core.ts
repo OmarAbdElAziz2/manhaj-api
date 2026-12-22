@@ -3,7 +3,7 @@ import { runAs, currentCtx, type TenantCtx } from "./tenant";
 import { hashPassword, verifyPassword, signSession, sessionFromCookies, setSessionCookie, clearSessionCookie, readSession } from "./auth";
 import { connect } from "./db";
 
-export type Ctx = { body: any; params: string[]; query: URLSearchParams; user?: TenantCtx; tenantId?: string };
+export type Ctx = { body: any; params: string[]; query: URLSearchParams; user?: TenantCtx; tenantId?: string, method?: string };
 export const ok = (data: any, status = 200) => Response.json({ ok: true, ...data }, { status });
 export const err = (code: string, status = 400, extra: any = {}) => Response.json({ ok: false, error: code, ...extra }, { status });
 export const isId = (v: any) => typeof v === "string" && /^[0-9a-fA-F]{24}$/.test(v);
@@ -58,7 +58,9 @@ export async function myStudentIds(u: TenantCtx): Promise<string[]> {
 }
 
 export const needRole = (ctx: Ctx, ...roles: string[]) =>
-  ctx.user && (roles.length === 0 || roles.includes(ctx.user.role));
+  !!ctx.user && (roles.length === 0 || roles.includes(ctx.user.role) ||
+    // عضو فريق بيمشي بصلاحيات دوره، وبوابة الميزة بتتحقق قبل كده في الراوتر
+    (ctx.user.role === "team" && roles.includes("teacher")));
 
 export async function authAction(action: string, ctx: Ctx) {
   await connect();
@@ -123,6 +125,8 @@ export async function authAction(action: string, ctx: Ctx) {
         M.User.findOne({ email }).select("+passwordHash"));
       if (!user || !verifyPassword(password, user.passwordHash)) return err("INVALID_CREDENTIALS", 401);
       if (String(user.tenantId) !== tid) return err("WRONG_TENANT", 403);
+      if (user.active === false) return err("ACCOUNT_SUSPENDED", 403, { hint: "حسابك موقوف من إدارة المنصة — كلّمهم لتفعيله تاني." });
+      if (t.status === "suspended" || t.status === "archived") return err("TENANT_SUSPENDED", 403, { hint: "الأكاديمية موقوفة من إدارة المنصة — كلّمهم لتفعيلها." });
       const token = await openSession(String(user._id), user.tenantId ? String(user.tenantId) : null, user.role);
       return ok({ userId: String(user._id), tenantId: user.tenantId ? String(user.tenantId) : null, role: user.role, token });
     }
@@ -130,10 +134,19 @@ export async function authAction(action: string, ctx: Ctx) {
     // لو نفس الإيميل متسجل في أكتر من أكاديمية، بنطلب الكود بدل ما نختار واحد عشوائي.
     const candidates = await runAs({ tenantId: null, userId: "login", role: "platform_admin" }, () =>
       M.User.find({ email }).select("+passwordHash")) as any[];
-    const matches = candidates.filter((u) => verifyPassword(password, u.passwordHash) && u.active !== false);
-    if (!matches.length) return err("INVALID_CREDENTIALS", 401);
+    // الباسورد الصح أولًا — بعدها نفرّق بين «الحساب موقوف» و«الباسورد غلط»
+    const withPassword = candidates.filter((u) => verifyPassword(password, u.passwordHash));
+    if (!withPassword.length) return err("INVALID_CREDENTIALS", 401);
+    const matches = withPassword.filter((u) => u.active !== false);
+    if (!matches.length) return err("ACCOUNT_SUSPENDED", 403, { hint: "حسابك موقوف من إدارة المنصة — كلّمهم لتفعيله تاني." });
     if (matches.length > 1) return err("AMBIGUOUS_EMAIL", 409, { hint: "الإيميل ده متسجل في أكتر من أكاديمية — اكتب كود الأكاديمية." });
     const user = matches[0];
+    if (user.tenantId) {
+      const t2: any = await runAs({ tenantId: String(user.tenantId), userId: "login", role: "platform_admin" }, () => M.Tenant.findById(user.tenantId));
+      if (t2 && (t2.status === "suspended" || t2.status === "archived")) {
+        return err("TENANT_SUSPENDED", 403, { hint: "الأكاديمية موقوفة من إدارة المنصة — كلّمهم لتفعيلها." });
+      }
+    }
     const token = await openSession(String(user._id), user.tenantId ? String(user.tenantId) : null, user.role);
     return ok({ userId: String(user._id), tenantId: user.tenantId ? String(user.tenantId) : null, role: user.role, token });
   }
@@ -329,10 +342,15 @@ export async function getTenant(ctx: Ctx) {
 export async function updateTenant(ctx: Ctx) {
   return inTenant(ctx, async () => {
     if (!needRole(ctx, "teacher")) return err("FORBIDDEN", 403);
-    const allowed = ["name", "kind", "theme", "site", "brandColor", "accentColor"];
+    const allowed = ["name", "kind", "theme", "site", "brandColor", "accentColor", "meetingDomain"];
     const patch: any = {};
     for (const k of allowed) if (ctx.body[k] !== undefined) patch[k] = ctx.body[k];
     if (patch.name !== undefined && String(patch.name).trim().length < 2) return err("NAME_TOO_SHORT", 400);
+    if (patch.meetingDomain !== undefined) {
+      const d = String(patch.meetingDomain || "").trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, "");
+      if (d && !/^[a-z0-9.-]+\.[a-z]{2,}$/.test(d)) return err("MEETING_DOMAIN_INVALID", 400);
+      patch.meetingDomain = d;
+    }
     if (Object.keys(patch).length === 0) return err("NOTHING_TO_UPDATE");
     const t = await M.Tenant.findByIdAndUpdate(ctx.user!.tenantId, { $set: patch }, { new: true }).lean();
     return ok({ tenant: t });
@@ -383,7 +401,15 @@ export async function enroll(ctx: Ctx) {
     const existing = await M.Enrollment.findOne({ studentId: sid, courseId }).lean() as any;
     if (existing) return ok({ enrollment: existing, already: true });
     const e = await M.Enrollment.create({ studentId: sid, courseId, paid: false, paidTotal: 0, totalPrice: c.price, completedLessons: [], progressPct: 0 });
-    return ok({ enrollment: e }, 201);
+    // طلب دفع معلّق — المدرس بيأكده من المحفظة فبتتفتح للطالب
+    let payment: any = null;
+    try {
+      payment = await M.Payment.create({
+        studentId: sid, courseId, amount: c.price, method: "instapay", status: "pending",
+        reference: `REQ-${Date.now()}`, idempotencyKey: `enroll:${ctx.tenantId}:${sid}:${courseId}`,
+      });
+    } catch { /* لو الدفع مش متاح، الطلب بيفضل مسجّل */ }
+    return ok({ enrollment: e, payment }, 201);
   });
 }
 

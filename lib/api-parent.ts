@@ -67,7 +67,8 @@ export async function parentDashboard(ctx: Ctx) {
       const myCerts = (certs as any[]).filter((c) => String(c.studentId) === sid);
       const myReports = (reports as any[]).filter((r) => String(r.studentId) === sid);
 
-      const courseRows = mine.map((e) => {
+      // اشتراكات كورسات اتشالت من الأكاديمية مش بتتعرّض لولي الأمر ككورس من غير اسم
+      const courseRows = mine.filter((e) => (courses as any[]).some((x) => String(x._id) === String(e.courseId))).map((e) => {
         const c: any = (courses as any[]).find((x) => String(x._id) === String(e.courseId));
         const total = (c?.lessons || []).length;
         const done = (e.completedLessons || []).length;

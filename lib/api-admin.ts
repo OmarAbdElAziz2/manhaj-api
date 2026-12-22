@@ -1,5 +1,6 @@
 import { M } from "./models";
 import { inTenant, ok, err, type Ctx } from "./api-core";
+import { moneySnapshot, reconcileLedger } from "./money";
 
 const isId = (v: any) => /^[a-f\d]{24}$/i.test(String(v || ""));
 
@@ -25,7 +26,7 @@ export async function adminStudents(ctx: Ctx) {
         return {
           _id: String(s._id), name: s.name, phone: s.phone, email: s.email, grade: s.grade,
           tenantId: String(s.tenantId), tenantName: tName(s.tenantId),
-          courses: mine.length, paidTotal: paid / 100,
+          courses: mine.length, paidTotal: paid,
           progress: mine.length ? Math.round(mine.reduce((n, e) => n + (e.progressPct || 0), 0) / mine.length) : 0,
           createdAt: s.createdAt,
         };
@@ -53,7 +54,7 @@ export async function adminTeachers(ctx: Ctx) {
           tenantId: tid, tenantName: t?.name ?? "—", tenantSlug: t?.slug ?? "", plan: t?.plan ?? "trial", status: t?.status ?? "trial",
           students: students.filter((s) => String(s.tenantId) === tid).length,
           courses: courses.filter((c) => String(c.tenantId) === tid).length,
-          revenue: payments.filter((p) => String(p.tenantId) === tid).reduce((n, p) => n + (p.amount || 0), 0) / 100,
+          revenue: payments.filter((p) => String(p.tenantId) === tid).reduce((n, p) => n + (p.amount || 0), 0),
           createdAt: u.createdAt,
         };
       }),
@@ -61,7 +62,7 @@ export async function adminTeachers(ctx: Ctx) {
         _id: String(t._id), name: t.name, slug: t.slug, plan: t.plan, status: t.status,
         limits: t.limits, students: students.filter((s) => String(s.tenantId) === String(t._id)).length,
         courses: courses.filter((c) => String(c.tenantId) === String(t._id)).length,
-        revenue: payments.filter((p) => String(p.tenantId) === String(t._id)).reduce((n, p) => n + (p.amount || 0), 0) / 100,
+        revenue: payments.filter((p) => String(p.tenantId) === String(t._id)).reduce((n, p) => n + (p.amount || 0), 0),
       })),
     });
   });
@@ -77,30 +78,32 @@ export async function adminRevenue(ctx: Ctx) {
     const students: any[] = await M.Student.find({}).lean() as any[];
     const byMonth = new Map<string, { gross: number; commission: number; net: number; count: number }>();
     payments.filter((p) => p.status === "paid").forEach((p) => {
-      const k = String(p.createdAt || p.updatedAt || "").slice(0, 7) || "—";
+      const stamp = p.createdAt || p.updatedAt;
+      const k = stamp ? new Date(stamp).toISOString().slice(0, 7) : "—";
       const row = byMonth.get(k) ?? { gross: 0, commission: 0, net: 0, count: 0 };
-      row.gross += (p.amount || 0) / 100;
+      row.gross += (p.amount || 0);
       row.count += 1;
       byMonth.set(k, row);
     });
     ledger.forEach((e) => {
-      const k = String(e.at || "").slice(0, 7) || "—";
+      const k = e.at ? new Date(e.at).toISOString().slice(0, 7) : "—";
       const row = byMonth.get(k) ?? { gross: 0, commission: 0, net: 0, count: 0 };
       if (e.type === "commission") row.commission += Math.abs(e.amount || 0) / 100;
       byMonth.set(k, row);
     });
-    const gross = payments.filter((p) => p.status === "paid").reduce((n, p) => n + (p.amount || 0), 0) / 100;
-    const commission = ledger.filter((e) => e.type === "commission").reduce((n, e) => n + Math.abs(e.amount || 0), 0) / 100;
+    await reconcileLedger();
+    const snap = await moneySnapshot();
     return ok({
       totals: {
-        gross, commission, net: gross - commission,
-        paidCount: payments.filter((p) => p.status === "paid").length,
-        pendingCount: payments.filter((p) => p.status === "pending").length,
+        gross: snap.gross, commission: snap.commission, net: snap.net,
+        paidOut: snap.paidOut, owed: snap.owed,
+        paidCount: snap.paidCount,
+        pendingCount: snap.pendingCount, pendingAmount: snap.pendingAmount,
         tenants: tenants.length, students: students.length,
       },
-      months: [...byMonth.entries()].sort((a, b) => (a[0] < b[0] ? -1 : 1)).slice(-12).map(([month, v]) => ({ month, ...v })),
+      months: [...byMonth.entries()].filter(([k]) => /^\d{4}-\d{2}$/.test(k)).sort((a, b) => (a[0] < b[0] ? -1 : 1)).slice(-12).map(([month, v]) => ({ month, ...v })),
       recent: payments.slice(0, 40).map((p) => ({
-        _id: String(p._id), amount: (p.amount || 0) / 100, status: p.status, method: p.method,
+        _id: String(p._id), amount: p.amount || 0, status: p.status, method: p.method,
         at: p.createdAt, tenantName: tenants.find((t) => String(t._id) === String(p.tenantId))?.name ?? "—",
       })),
     });

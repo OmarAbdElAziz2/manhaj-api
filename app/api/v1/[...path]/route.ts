@@ -1,20 +1,29 @@
 import { authAction, listCourses, createCourse, getCourse, treeOp, updateTenant, getTenant, listStudents, enroll, listInvoices, getLesson, getStudent, getMyProfile, fixPaidTotals, cleanupTestData, ok, err } from "@/lib/api-core";
 import { runIsolationTest } from "@/lib/selftest";
-import { listContests, createContest, getContest, enterContest, submitContest, contestResults, publicContests } from "@/lib/contests";
+import { listContests, createContest, getContest, enterContest, submitContest, contestResults, publicContests, updateContest, deleteContest, publicLeaderboard } from "@/lib/contests";
 import { gradeSheet, acceptAutoGrade, publicCourse, publicCourses, publicTeacher } from "@/lib/api-vision";
 import { sessions, revokeSession, lessonCheckpoints, setCheckpoints, answerCheckpoint } from "@/lib/api-session";
 import { startAttempt, tabSwitch, submitTimed, bookings, createBooking, payBooking } from "@/lib/api-exams2";
+import { certTemplates, issueCertificates, certificatesList, verifyCertificate, certificateDetail, certificatePdf, certificatesPdf } from "@/lib/certificates";
+import { teacherHome, adminHome, health } from "@/lib/home";
+import { toolsCatalog, buyTool, adminToolPricing, adminToolPurchases, decksApi } from "@/lib/tools";
+import { adminStats, adminTeachers as adminTeachersV2, adminTeacherDetail, adminDeleteTenant, adminAllStudents, adminUpdateUser, adminExportTenant, adminImportTenant, adminExportStudent, adminImportStudent } from "@/lib/admin-manage";
+import { studentsHub, createStudent, studentProfile, studentNotes, studentParent, bulkStudents, cohortsApi, attendanceApi, gradesApi, parentsHub } from "@/lib/students2";
 import { groups, createGroup, addMembers, issueCertificate, certificates, schedule, addSlot, checkSlot, referrals, createReferral, redeemReferral } from "@/lib/api-teaching";
 import { wallet, requestPayout, decidePayout, adminPayouts, platformMoney } from "@/lib/money";
 import { indexCourse, ask, escalate, tutorQueue, tutorInsights, providerInfo, setUsageCap } from "@/lib/tutor";
 import { assignments, createAssignment, submitAssignment, gradeSubmission, questions, addQuestion, examFromBank, coupons, createCoupon, redeemCoupon, createInstallments, payInstallment } from "@/lib/api-extras";
-import { listExams, createExam, publishExam, submitAttempt, watch, analytics, paymentIntent, confirmPayment, redeemVoucher, parentsAction, adminOverview } from "@/lib/api-more";
+import { listExams, createExam, publishExam, submitAttempt, watch, analytics, paymentIntent, confirmPayment, redeemVoucher, parentsAction, adminOverview, listPayments } from "@/lib/api-more";
 import { builderOp } from "@/lib/api-builder";
 import { meetings, createMeeting, updateMeeting, deleteMeeting, joinMeeting } from "@/lib/api-meetings";
 import { myQuestions, answerQuestion, dismissQuestion } from "@/lib/api-qa";
 import { adminStudents, adminTeachers, adminRevenue, adminTenantUpdate, adminUserUpdate } from "@/lib/api-admin";
 import { listCodes, createCode, updateCode, deleteCode, redeemCode } from "@/lib/api-access";
 import { getSite, updateSite, publishSite, unpublishSite } from "@/lib/site";
+import { getSubscription, activatePlan, cancelPlan } from "@/lib/api-billing";
+import { myFeatures, adminFeatureMatrix, adminSetFeature, adminPlans, adminPlanUpdate, adminAssignPlan, gate } from "@/lib/features";
+import { teamHome, teamRoles, teamMembers, teamMe, gateTeam } from "@/lib/team";
+import { sessionFromCookies } from "@/lib/auth";
 import { parentInvite, parentDashboard, parentWeekly, parentNote } from "@/lib/api-parent";
 import { directory, updateProvider } from "@/lib/api-directory";
 
@@ -31,6 +40,7 @@ function cors(req: Request, res: Response) {
   h.set("Vary", "Origin");
   h.set("Access-Control-Allow-Methods", "GET,POST,PATCH,DELETE,OPTIONS");
   h.set("Access-Control-Allow-Headers", "content-type,authorization");
+  h.set("Access-Control-Expose-Headers", "content-disposition,content-type");
   h.set("Access-Control-Allow-Credentials", "true");
   return new Response(res.body, { status: res.status, headers: h });
 }
@@ -39,19 +49,90 @@ export const dynamic = "force-dynamic";
 async function handle(req: Request, method: string) {
   const url = new URL(req.url);
   const parts = url.pathname.replace(/^\/api\/v1\//, "").split("/").filter(Boolean);
-  const ctx = { params: parts, query: url.searchParams, body: {} as any };
+  const ctx = { params: parts, query: url.searchParams, body: {} as any, method };
   if (method !== "GET") { try { ctx.body = await req.json(); } catch { ctx.body = {}; } }
   const [a, b, c] = parts;
 
   try {
+    if (a === "health") return await health(ctx);
     if (a === "auth") return await authAction(b, ctx);
+
+    // بوابات الميزات: لو السوبر أدمن قفلها لمدرس، الـAPI بيرفض فعلًا
+    const FEATURE_GUARDS: Record<string, string> = {
+      meetings: "meetings", "access-codes": "access_codes", parents: "parents", team: "team",
+      manage: "manage", coupons: "coupons", site: "site", contests: "contests",
+      courses: "courses", students: "manage", exams: "exams", assignments: "assignments",
+      tutor: "questions", invoices: "coupons", payments: "coupons", analytics: "analytics",
+      certificates: "certificates", "certificate-templates": "certificates", groups: "manage", cohorts: "manage", attendance: "manage", grades: "manage", "parent-records": "parents",
+    };
+    if (a === "team" && b === "me" && !c) return await teamMe(ctx);
+    const guardId = FEATURE_GUARDS[a];
+    const session = sessionFromCookies();
+    if (guardId) {
+      const blocked = session?.role === "team" ? await gateTeam(guardId) : await gate(guardId);
+      if (blocked) return blocked;
+    } else if (session?.role === "team" && !["auth", "features", "directory", "team"].includes(a)) {
+      return Response.json({ ok: false, error: "TEAM_NO_PERM", hint: "دورك في الفريق مش مسموح له بالجزء ده من المنصة." }, { status: 403 });
+    }
+
+    if (a === "team" && b === "roles" && !c) return await teamRoles(ctx);
+    if (a === "team" && b === "roles" && c) return await teamRoles(ctx, c);
+    if (a === "team" && b === "members" && !c) return await teamMembers(ctx);
+    if (a === "team" && b === "members" && c) return await teamMembers(ctx, c);
+    if (a === "team" && !b) return await teamHome(ctx);
     if (a === "directory" && !b) return await directory(ctx);
     if (a === "provider" && method === "PATCH") return await updateProvider(ctx);
+    if (a === "features" && !b) return await myFeatures(ctx);
+    if (a === "certificate-templates" && !b) return await certTemplates(ctx);
+    if (a === "certificate-templates" && b) return await certTemplates(ctx, b);
+    if (a === "certificates" && b === "issue") return await issueCertificates(ctx);
+    if (a === "certificates" && b === "pdf") return await certificatesPdf(ctx);
+    if (a === "certificates" && b && c === "pdf") return await certificatePdf(ctx, b);
+    if (a === "certificates" && !b) return await certificatesList(ctx);
+    if (a === "certificates" && b) return await certificateDetail(ctx, b);
+    if (a === "public" && b === "verify") return await verifyCertificate(ctx);
+    if (a === "home" && !b) return await teacherHome(ctx);
+    if (a === "admin" && b === "home") return await adminHome(ctx);
+    if (a === "decks" && !b) return await decksApi(ctx);
+    if (a === "decks" && b) return await decksApi(ctx, b);
+    if (a === "tools" && !b) return await toolsCatalog(ctx);
+    if (a === "tools" && b && c === "buy") return await buyTool(ctx, b);
+    if (a === "admin" && b === "tool-pricing") return await adminToolPricing(ctx);
+    if (a === "admin" && b === "tool-purchases" && !c) return await adminToolPurchases(ctx);
+    if (a === "admin" && b === "tool-purchases" && c) return await adminToolPurchases(ctx, c);
+    if (a === "admin" && b === "stats") return await adminStats(ctx);
+    if (a === "admin" && b === "teachers" && !c) return await adminTeachersV2(ctx);
+    if (a === "admin" && b === "teachers" && c === "export") return await adminExportTenant(ctx, parts[3]);
+    if (a === "admin" && b === "teachers" && parts[3] === "update") return await adminUpdateUser(ctx, "teacher", c);
+    if (a === "admin" && b === "teachers" && c && method === "DELETE") return await adminDeleteTenant(ctx, c);
+    if (a === "admin" && b === "teachers" && c) return await adminTeacherDetail(ctx, c);
+    if (a === "admin" && b === "all-students" && !c) return await adminAllStudents(ctx);
+    if (a === "admin" && b === "students" && c === "export") return await adminExportStudent(ctx, parts[3]);
+    if (a === "admin" && b === "students" && parts[3] === "update") return await adminUpdateUser(ctx, "student", c);
+    if (a === "admin" && b === "import" && c === "tenant") return await adminImportTenant(ctx);
+    if (a === "admin" && b === "import" && c === "student") return await adminImportStudent(ctx);
+    if (a === "admin" && b === "features") return method === "GET" ? await adminFeatureMatrix(ctx) : method === "PATCH" ? await adminSetFeature(ctx) : err("METHOD_NOT_ALLOWED", 405);
+    if (a === "admin" && b === "plans" && !c) return await adminPlans(ctx);
+    if (a === "admin" && b === "plans" && c) return await adminPlanUpdate(ctx, c);
+    if (a === "admin" && b === "plan" && c === "assign") return await adminAssignPlan(ctx);
+    if (a === "subscription" && !b) return method === "GET" ? await getSubscription(ctx) : err("METHOD_NOT_ALLOWED", 405);
+    if (a === "subscription" && b === "activate") return await activatePlan(ctx);
+    if (a === "subscription" && b === "cancel") return await cancelPlan(ctx);
     if (a === "site" && !b) return method === "GET" ? await getSite(ctx) : await updateSite(ctx);
     if (a === "site" && b === "publish") return await publishSite(ctx);
     if (a === "site" && b === "unpublish") return await unpublishSite(ctx);
     if (a === "tenant" && !b) return method === "GET" ? await getTenant(ctx) : method === "PATCH" ? await updateTenant(ctx) : err("METHOD_NOT_ALLOWED", 405);
-    if (a === "students" && !b) return await listStudents(ctx);
+    if (a === "students" && !b) return method === "GET" ? await studentsHub(ctx) : await createStudent(ctx);
+    if (a === "students" && b === "bulk" && !c) return await bulkStudents(ctx);
+    if (a === "students" && b && c === "notes") return await studentNotes(ctx, b);
+    if (a === "students" && b && c === "parent") return await studentParent(ctx, b);
+    if (a === "students" && b && c === "full") return await studentProfile(ctx, b);
+    if (a === "cohorts" && !b) return await cohortsApi(ctx);
+    if (a === "cohorts" && b) return await cohortsApi(ctx, b);
+    if (a === "attendance" && !b) return await attendanceApi(ctx);
+    if (a === "grades" && !b) return await gradesApi(ctx);
+    if (a === "parent-records" && !b) return await parentsHub(ctx);
+    if (a === "parent-records" && b) return await parentsHub(ctx, b);
     if (a === "courses" && !b) return method === "GET" ? await listCourses(ctx) : await createCourse(ctx);
     if (a === "courses" && b && c === "tree") return await treeOp(ctx, b);
     if (a === "courses" && b && c === "builder") return await builderOp(ctx, b);
@@ -62,6 +143,7 @@ async function handle(req: Request, method: string) {
     if (a === "exams" && b && c === "attempts") return await submitAttempt(ctx, b);
     if (a === "watch") return await watch(ctx);
     if (a === "analytics" && b && c) return await analytics(ctx, b, c);
+    if (a === "payments" && !b) return await listPayments(ctx);
     if (a === "payments" && b === "intent") return await paymentIntent(ctx);
     if (a === "payments" && b === "confirm") return await confirmPayment(ctx);
     if (a === "vouchers" && b === "redeem") return await redeemVoucher(ctx);
@@ -114,6 +196,9 @@ async function handle(req: Request, method: string) {
     if (a === "coupons" && !b) return method === "GET" ? await coupons(ctx) : await createCoupon(ctx);
     if (a === "coupons" && b === "redeem") return await redeemCoupon(ctx);
     if (a === "contests" && !b) return method === "GET" ? await listContests(ctx) : await createContest(ctx);
+    if (a === "contests" && b && method === "PATCH") return await updateContest(ctx, b);
+    if (a === "contests" && b && method === "DELETE") return await deleteContest(ctx, b);
+    if (a === "public" && b === "leaderboard") return await publicLeaderboard(ctx);
     if (a === "contests" && b && c === "enter") return await enterContest(ctx, b);
     if (a === "contests" && b && c === "submit") return await submitContest(ctx, b);
     if (a === "contests" && b && c === "results") return await contestResults(ctx, b);

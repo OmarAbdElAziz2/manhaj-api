@@ -4,7 +4,7 @@ import type { Schema, Query } from "mongoose";
 export interface TenantCtx {
   tenantId: string | null;
   userId: string;
-  role: "teacher" | "student" | "parent" | "platform_admin";
+  role: "teacher" | "student" | "parent" | "platform_admin" | "team";
 }
 
 const g = globalThis as any;

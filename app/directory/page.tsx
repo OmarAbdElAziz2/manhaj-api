@@ -19,6 +19,7 @@ type Search = { q?: string; type?: string; subject?: string; stage?: string };
 
 async function load(search: Search) {
   await connect();
+  const MM: any = M;
   const admin = { tenantId: null, userId: "public", role: "platform_admin" as const };
   const tenants: any[] = await runAs(admin, () => M.Tenant.find({}).lean()) as any[];
   const courses: any[] = await runAs(admin, () => M.Course.find({ published: true }).lean()) as any[];

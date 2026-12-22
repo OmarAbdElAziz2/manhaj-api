@@ -17,7 +17,7 @@ export function verifyPassword(pw: string, stored: string) {
   return crypto.timingSafeEqual(a, b);
 }
 
-export interface Session { uid: string; tid: string | null; role: "teacher" | "student" | "parent" | "platform_admin"; exp: number; jti?: string }
+export interface Session { uid: string; tid: string | null; role: "teacher" | "student" | "parent" | "platform_admin" | "team"; exp: number; jti?: string }
 
 export function signSession(s: Omit<Session, "exp" | "jti">, days = 7): string {
   const payload: Session = { ...s, jti: crypto.randomBytes(9).toString("hex"), exp: Date.now() + days * 864e5 };

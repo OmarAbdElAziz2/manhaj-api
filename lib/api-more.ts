@@ -82,7 +82,12 @@ export async function watch(ctx: Ctx) {
           const doneInUnit = unitLessons.filter((l: any) => enr.completedLessons.some((x: any) => String(x) === String(l._id))).length;
           enr.progressPct = Math.round((enr.completedLessons.length / Math.max(1, course.lessons.length)) * 100);
           await enr.save();
-          return ok({ progressPct: enr.progressPct, unitDone: doneInUnit, unitTotal: unitLessons.length, unit: unit?.title });
+          let issued = 0;
+          if (enr.progressPct >= 100) {
+            const { autoIssueForCourse } = await import("./certificates");
+            issued = await autoIssueForCourse(String(u.tenantId), String(user.studentId), String(course._id));
+          }
+          return ok({ progressPct: enr.progressPct, unitDone: doneInUnit, unitTotal: unitLessons.length, unit: unit?.title, certificatesIssued: issued });
         }
       }
     }
@@ -146,6 +151,34 @@ export async function paymentIntent(ctx: Ctx) {
     const key = `${u.tenantId}:${user.studentId}:${courseId}:${Date.now()}`;
     const payment = await M.Payment.create({ studentId: user.studentId, courseId, amount: course.price, method, status: "pending", reference: `SIM-${Date.now()}`, idempotencyKey: key });
     return ok({ payment, note: "محاكاة: التحصيل الحقيقي بيتفعّل بمفاتيح التاجر عبر adapter" });
+  });
+}
+
+/** طلبات الدفع في الأكاديمية: المدرس بيشوف المعلّق والمدفوع، الطالب بيشوف بتاعه */
+export async function listPayments(ctx: Ctx) {
+  return inTenant(ctx, async () => {
+    const u = ctx.user!;
+    if (u.role === "teacher" || u.role === "platform_admin") {
+      const list: any[] = await M.Payment.find({}).sort({ createdAt: -1 }).limit(200).lean() as any;
+      const courseIds = Array.from(new Set(list.map((p) => String(p.courseId))));
+      const studentIds = Array.from(new Set(list.map((p) => String(p.studentId))));
+      const courses: any[] = courseIds.length ? await M.Course.find({ _id: { $in: courseIds } }).lean() as any : [];
+      const students: any[] = studentIds.length ? await M.Student.find({ _id: { $in: studentIds } }).lean() as any : [];
+      const cMap = new Map(courses.map((c) => [String(c._id), c.title]));
+      const sMap = new Map(students.map((s) => [String(s._id), s.name]));
+      return ok({
+        payments: list.map((p) => ({
+          id: String(p._id), status: p.status, amount: p.amount, method: p.method,
+          reference: p.reference, createdAt: p.createdAt,
+          courseId: String(p.courseId), courseTitle: cMap.get(String(p.courseId)) || "كورس",
+          studentName: sMap.get(String(p.studentId)) || "طالب",
+        })),
+        pending: list.filter((p) => p.status === "pending").length,
+      });
+    }
+    const user: any = await M.User.findById(u.userId).lean();
+    const list: any[] = user?.studentId ? await M.Payment.find({ studentId: user.studentId }).sort({ createdAt: -1 }).lean() as any : [];
+    return ok({ payments: list.map((p) => ({ id: String(p._id), status: p.status, amount: p.amount, courseId: String(p.courseId), createdAt: p.createdAt })), pending: list.filter((p) => p.status === "pending").length });
   });
 }
 

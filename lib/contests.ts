@@ -180,3 +180,74 @@ export async function publicContests(ctx: Ctx) {
     return ok({ tenant: { slug: t.slug, name: t.name }, contests: items.map(stripAnswers) });
   });
 }
+
+/** تعديل مسابقة: بيانات، أسئلة، نشر/إخفاء */
+export async function updateContest(ctx: Ctx, id: string) {
+  return inTenant(ctx, async () => {
+    if (!needRole(ctx, "teacher", "platform_admin")) return err("FORBIDDEN", 403);
+    if (!isId(id)) return err("CONTEST_NOT_FOUND", 404);
+    const c: any = await M.Contest.findById(id);
+    if (!c) return err("CONTEST_NOT_FOUND", 404);
+    const b = ctx.body || {};
+    if (b.title !== undefined) {
+      if (!String(b.title).trim()) return err("TITLE_REQUIRED", 400);
+      c.title = String(b.title).trim();
+    }
+    if (b.description !== undefined) c.description = String(b.description);
+    if (b.prize !== undefined) c.prize = String(b.prize);
+    if (b.startsAt !== undefined) c.startsAt = new Date(b.startsAt);
+    if (b.endsAt !== undefined) c.endsAt = new Date(b.endsAt);
+    if (b.durationMin !== undefined) c.durationMin = Math.min(180, Math.max(1, Number(b.durationMin) || 30));
+    if (b.published !== undefined) c.published = !!b.published;
+    if (Array.isArray(b.questions)) {
+      const qs = b.questions.map((q: any) => ({
+        q: String(q.q ?? "").trim(),
+        options: (q.options ?? []).map((o: any) => String(o)),
+        correct: Number(q.correct) || 0,
+        points: Number(q.points) || 1,
+      })).filter((q: any) => q.q && q.options.length >= 2);
+      if (!qs.length) return err("QUESTIONS_REQUIRED", 400);
+      c.questions = qs;
+    }
+    await c.save();
+    return ok({ contest: { ...stripAnswers(c), published: c.published } });
+  });
+}
+
+/** حذف مسابقة وكل محاولاتها */
+export async function deleteContest(ctx: Ctx, id: string) {
+  return inTenant(ctx, async () => {
+    if (!needRole(ctx, "teacher", "platform_admin")) return err("FORBIDDEN", 403);
+    if (!isId(id)) return err("CONTEST_NOT_FOUND", 404);
+    const c: any = await M.Contest.findById(id).lean();
+    if (!c) return err("CONTEST_NOT_FOUND", 404);
+    await M.ContestEntry.deleteMany({ contestId: id });
+    await M.Contest.deleteOne({ _id: id });
+    return ok({ deleted: true });
+  });
+}
+
+/** لوحة الصدارة العامة: أعلى الطلاب في مسابقة أكاديمية معيّنة */
+export async function publicLeaderboard(ctx: Ctx) {
+  await connect();
+  const slug = ctx.query.get("tenant") || "";
+  const contestId = ctx.query.get("contest") || "";
+  if (!slug) return err("TENANT_REQUIRED", 400);
+  const admin = { tenantId: null, userId: "public", role: "platform_admin" as const };
+  const t: any = await runAs(admin, () => (M.Tenant as any).findOne({ slug }).lean());
+  if (!t) return err("TENANT_NOT_FOUND", 404);
+  const tenantId = String(t._id);
+  return runAs({ tenantId, userId: "public", role: "student" }, async () => {
+    let contest: any = null;
+    if (isId(contestId)) contest = await M.Contest.findById(contestId).lean() as any;
+    if (!contest) contest = await M.Contest.findOne({ published: { $ne: false } }).sort({ startsAt: -1 }).lean() as any;
+    if (!contest) return ok({ tenant: { slug: t.slug, name: t.name }, contest: null, rows: [] });
+    const entries: any[] = await M.ContestEntry.find({ contestId: String(contest._id), submittedAt: { $ne: null } })
+      .sort({ score: -1, submittedAt: 1 }).limit(50).lean() as any[];
+    return ok({
+      tenant: { slug: t.slug, name: t.name },
+      contest: { id: String(contest._id), title: contest.title, prize: contest.prize || "", questions: (contest.questions || []).length },
+      rows: entries.map((e, i) => ({ rank: i + 1, name: e.studentName, score: e.score, total: e.total, submittedAt: e.submittedAt })),
+    });
+  });
+}
