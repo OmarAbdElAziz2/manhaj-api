@@ -30,9 +30,9 @@ function levelOf(pct: number | null) {
 
 function confidenceOf(answered: number, attempts: number) {
   if (answered === 0) return { key: "none", label: "مفيش محاولات" };
-  if (answered < 3 || attempts < 2) return { key: "low", label: "ثقة قليلة — محاولات شوية" };
-  if (answered < 8) return { key: "medium", label: "ثقة متوسطة" };
-  return { key: "high", label: "ثقة عالية" };
+  if (answered < 3 || attempts < 2) return { key: "low", label: "ثقة قليلة — محاولات شوية", labelEn: "Low confidence — few attempts" };
+  if (answered < 8) return { key: "medium", label: "ثقة متوسطة", labelEn: "Medium confidence" };
+  return { key: "high", label: "ثقة عالية", labelEn: "High confidence" };
 }
 
 /** إتقان الطالب لكل مهارة من محاولاته (وزن بالنقاط + حداثة النتيجة) */
@@ -267,6 +267,7 @@ export async function studentMastery(ctx: Ctx, studentId: string) {
         lessons: lessons.slice(0, 5),
         redoQuestions: redo.slice(0, 8),
         advice: w.mastery == null ? "" : w.mastery < 50 ? "ابدأ بمراجعة الدرس ده من الأول وحل الأسئلة تاني" : "مراجعة سريعة + إعادة حل الأسئلة الغلط",
+        adviceEn: w.mastery == null ? "" : w.mastery < 50 ? "Start by revising this lesson from the beginning, then redo the questions." : "Quick revision + redo the questions you got wrong.",
       };
     });
 
