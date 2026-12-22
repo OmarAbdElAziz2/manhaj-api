@@ -3,6 +3,5 @@
     "deploymentEnabled": {
       "dev": false
     }
-  },
-  "regions": ["fra1"]
+  }
 }
