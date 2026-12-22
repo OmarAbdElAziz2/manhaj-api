@@ -73,3 +73,34 @@ node scripts/seed.mjs     # بيانات مستأجرين كاملين — كل 
 - التحويلات البنكية للمدرسين غير موصولة: تحتاج مزود مدفوعات + KYC + وجهة بنكية.
 - بوابات الدفع المصرية تحتاج حساب تاجر لكل بوابة.
 - الواتساب يحتاج WhatsApp Business API ورقم موثّق.
+
+## 9) دفعة ٢٠٢٦-١٢-٢٣ (المراحل ٤–٦ + الإنترنت الضعيف + PWA)
+الدفعة دي مكتوبة في الكود ومدفوعة على git، ومستنية نشر واحد (API + Web).
+
+**API — endpoints جديدة:**
+- `GET/POST/PATCH/DELETE /api/v1/skills` و`PUT /api/v1/skills` (ربط درس أو أسئلة امتحان بمهارات)
+- `GET /api/v1/mastery/class` و`GET /api/v1/mastery/:studentId`
+- `GET /api/v1/memory/activity` و`GET /api/v1/memory/versions[?entityType&entityId]`
+- `GET /api/v1/memory/versions/:id` و`POST /api/v1/memory/versions/:id/restore` و`GET /api/v1/memory/impacted`
+- `GET /api/v1/rescue` و`POST /api/v1/rescue/scan` و`GET/PATCH /api/v1/rescue/rules` و`GET/PATCH /api/v1/rescue/cases/:id`
+- `GET /api/v1/parents/report` و`GET/PATCH /api/v1/parents/report-settings`
+- `GET/PATCH /api/v1/me/prefs` و`GET /api/v1/lessons/:id/offline`
+- `GET /api/v1/me/overview` بقت بترجّع `studentId` و`role` و`name`
+
+**Web — صفحات جديدة:** `/dashboard/rescue/`، `/dashboard/mastery/`، `/dashboard/memory/`، `/learn/mastery/` + قسم التقرير في `/parent/` + إعدادات التقرير في `/dashboard/parents/` + ربط الأسئلة بالمهارات في `/dashboard/exams/` + تفضيل وضع الإنترنت الضعيف في `/me/`.
+
+**مجموعات جديدة في MongoDB (بتتعمل تلقائيًا عند أول استخدام):** `RescueCase`, `RescueRule`, `Skill`, `LessonSkill`, `QuestionSkill`, `ContentVersion`, `TenantSetting`.
+
+**PWA:** `manifest.webmanifest` + `sw.js` + أيقونات ١٩٢/٥١٢ في `public/` — بتتنسخ جوه `docs/` مع البناء، ولازم النشر يتأكد إن `/manhaj-web/sw.js` و`/manhaj-web/manifest.webmanifest` بيرجّعوا 200.
+
+**تحقق بعد النشر:**
+1. `GET /api/v1/rescue` بمدرس على باقة مجانية → 200 وفيه `rules` و`levels` و`stats` (مش 404).
+2. `POST /api/v1/rescue/scan` → بيرجّع عدّادات، وبعدها الحالات بتظهر في الصفحة.
+3. `GET /api/v1/mastery/class` → بيرجّع `topics` (فاضية لو مفيش مهارات).
+4. `GET /api/v1/memory/activity` → 200؛ وأي تعديل درس من الباني بيعمل إصدار جديد.
+5. `GET /api/v1/parents/report` بحساب ولي أمر → أقسام التقرير.
+6. `GET /api/v1/me/prefs` و`PATCH` بتغيير `lowBandwidth` → بيرجع القيمة الجديدة.
+7. `/manhaj-web/sw.js` و`/manhaj-web/manifest.webmanifest` = 200، وفي DevTools → Application → Service Workers مسجّل.
+8. `/manhaj-web/dashboard/rescue/` و`/dashboard/mastery/` و`/dashboard/memory/` بتفتح من غير أخطاء وبتحمّل بيانات حقيقية.
+
+**نقطة قرار للمالك:** الميزات الجديدة (الإنقاذ، الإتقان، الذاكرة) مربوطة بالدور (مدرس/مدير منصة) بس، مش مربوطة بحدود الباقة — عشان محدش يفقد حاجة. لو المطلوب إنها تبقى ميزة مدفوعة، نضيفها لمصفوفة الميزات في `lib/features.ts`.
