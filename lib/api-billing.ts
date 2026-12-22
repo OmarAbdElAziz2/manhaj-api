@@ -1,6 +1,11 @@
 import { M } from "./models";
 import { inTenant, ok, err, needRole, type Ctx } from "./api-core";
 
+/** الاسم الإنجليزي للباقة — للواجهة في الوضع الإنجليزي */
+export const PLAN_NAME_EN: Record<string, string> = {
+  trial: "Trial", free: "Free plan", basic: "Basic plan", pro: "Pro plan", enterprise: "Enterprise plan",
+};
+
 /** الباقات: مجانية بالكامل، بدون كارت. الباقة المفعّلة شرط النشر. */
 export const PLANS = [
   {
@@ -26,6 +31,7 @@ const DAY = 864e5;
 export type SubState = {
   plan: string;
   planName: string;
+  planNameEn: string;
   status: "trial" | "active" | "expired" | "archived";
   subscribedAt?: string | null;
   endsAt?: string | null;
@@ -53,6 +59,7 @@ export function subStateOf(tenant: any): SubState {
   return {
     plan,
     planName: plan === "trial" ? "تجربة" : (PLANS.find((p) => p.id === plan)?.name ?? plan),
+    planNameEn: plan === "trial" ? "Trial" : PLAN_NAME_EN[plan] || plan,
     status,
     subscribedAt: tenant?.subscribedAt ?? null,
     endsAt: tenant?.subscriptionEndsAt ?? null,

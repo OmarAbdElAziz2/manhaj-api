@@ -11,8 +11,11 @@ import { sessionFromCookies } from "./auth";
 export type FeatureDef = {
   id: string;
   name: string;
+  nameEn?: string;
   desc: string;
+  descEn?: string;
   group: string;
+  groupEn?: string;
   /** مفعّلة افتراضيًا لو مفيش باقة ولا استثناء */
   default: boolean;
   /** الباقات اللي بتفتحها (slug) */
@@ -24,23 +27,23 @@ export type FeatureDef = {
 };
 
 export const FEATURES: FeatureDef[] = [
-  { id: "courses", name: "الكورسات", desc: "إنشاء وإدارة الكورسات والطلاب المشتركين", group: "المحتوى", default: true, plans: ["free", "basic", "pro", "enterprise"] },
-  { id: "builder", name: "باني الكورسات", desc: "أبواب ووحدات ودروس وأنواع محتوى متعددة", group: "المحتوى", default: true, plans: ["free", "basic", "pro", "enterprise"] },
-  { id: "exams", name: "الامتحانات", desc: "امتحانات بتصحيح آلي ونتائج", group: "المحتوى", default: true, plans: ["free", "basic", "pro", "enterprise"] },
-  { id: "assignments", name: "الواجبات", desc: "واجبات وتسليم وتصحيح", group: "المحتوى", default: true, plans: ["free", "basic", "pro", "enterprise"] },
-  { id: "questions", name: "اسأل المعلم", desc: "أسئلة الطلبة على الدروس ورد المدرس", group: "الطلاب", default: true, plans: ["free", "basic", "pro", "enterprise"] },
-  { id: "meetings", name: "الحصص المباشرة", desc: "غرفة بث داخل المنصة", group: "الطلاب", default: false, plans: ["pro", "enterprise"] },
-  { id: "access_codes", name: "أكواد الدخول", desc: "كود يفتح كورس أو أكتر من غير تسجيل", group: "الطلاب", default: true, plans: ["free", "basic", "pro", "enterprise"] },
-  { id: "parents", name: "بوابة ولي الأمر", desc: "متابعة الأبناء والتقارير الأسبوعية", group: "الطلاب", default: true, plans: ["free", "basic", "pro", "enterprise"] },
-  { id: "certificates", name: "الشهادات", desc: "شهادة عند إتمام الكورس", group: "الطلاب", default: false, plans: ["basic", "pro", "enterprise"] },
-  { id: "manage", name: "إدارة الطلاب", desc: "بحث وملفات ومجموعات وإجراءات جماعية", group: "الطلاب", default: true, plans: ["free", "basic", "pro", "enterprise"] },
-  { id: "coupons", name: "الكوبونات والمدفوعات", desc: "كوبونات خصم ومحفظة وتحصيل", group: "التشغيل", default: false, plans: ["basic", "pro", "enterprise"] },
-  { id: "site", name: "موقع الأكاديمية والنشر", desc: "محرر الموقع والنشر على لينك", group: "التشغيل", default: true, plans: ["free", "basic", "pro", "enterprise"] },
-  { id: "directory", name: "الظهور في الدليل", desc: "ظهور الأكاديمية في دليل المنصة", group: "النمو", default: false, plans: ["pro", "enterprise"] },
-  { id: "contests", name: "المسابقات", desc: "مسابقات ولوحة صدارة", group: "النمو", default: false, plans: ["basic", "pro", "enterprise"] },
-  { id: "analytics", name: "تقارير متقدمة", desc: "تحليلات الحضور والدرجات والتحويل", group: "النمو", default: false, plans: ["basic", "pro", "enterprise"] },
-  { id: "team", name: "فريق العمل والصلاحيات", desc: "إضافة أعضاء فريق بأدوار وصلاحيات لكل مدرس", group: "الفريق", default: false, plans: ["enterprise"] },
-  { id: "bulk", name: "الإجراءات الجماعية", desc: "تحديد طلاب بالجملة وإضافة لمجموعة أو إرسال دعوة", group: "الفريق", default: false, plans: ["pro", "enterprise"] },
+  { id: "courses", name: "الكورسات", desc: "إنشاء وإدارة الكورسات والطلاب المشتركين", group: "المحتوى", nameEn: "Courses", descEn: "Create and manage courses and the students enrolled in them", groupEn: "Content", default: true, plans: ["free", "basic", "pro", "enterprise"] },
+  { id: "builder", name: "باني الكورسات", desc: "أبواب ووحدات ودروس وأنواع محتوى متعددة", group: "المحتوى", nameEn: "Course builder", descEn: "Chapters, units, lessons and several content types", groupEn: "Content", default: true, plans: ["free", "basic", "pro", "enterprise"] },
+  { id: "exams", name: "الامتحانات", desc: "امتحانات بتصحيح آلي ونتائج", group: "المحتوى", nameEn: "Exams", descEn: "Auto-graded exams with results", groupEn: "Content", default: true, plans: ["free", "basic", "pro", "enterprise"] },
+  { id: "assignments", name: "الواجبات", desc: "واجبات وتسليم وتصحيح", group: "المحتوى", nameEn: "Assignments", descEn: "Assignments, submissions and grading", groupEn: "Content", default: true, plans: ["free", "basic", "pro", "enterprise"] },
+  { id: "questions", name: "اسأل المعلم", desc: "أسئلة الطلبة على الدروس ورد المدرس", group: "الطلاب", nameEn: "Ask the teacher", descEn: "Students ask on lessons and the teacher replies", groupEn: "Students", default: true, plans: ["free", "basic", "pro", "enterprise"] },
+  { id: "meetings", name: "الحصص المباشرة", desc: "غرفة بث داخل المنصة", group: "الطلاب", nameEn: "Live classes", descEn: "A streaming room inside the platform", groupEn: "Students", default: false, plans: ["pro", "enterprise"] },
+  { id: "access_codes", name: "أكواد الدخول", desc: "كود يفتح كورس أو أكتر من غير تسجيل", group: "الطلاب", nameEn: "Access codes", descEn: "One code opens a course or more without signing up", groupEn: "Students", default: true, plans: ["free", "basic", "pro", "enterprise"] },
+  { id: "parents", name: "بوابة ولي الأمر", desc: "متابعة الأبناء والتقارير الأسبوعية", group: "الطلاب", nameEn: "Parent portal", descEn: "Follow your children and the weekly reports", groupEn: "Students", default: true, plans: ["free", "basic", "pro", "enterprise"] },
+  { id: "certificates", name: "الشهادات", desc: "شهادة عند إتمام الكورس", group: "الطلاب", nameEn: "Certificates", descEn: "A certificate when a course is finished", groupEn: "Students", default: false, plans: ["basic", "pro", "enterprise"] },
+  { id: "manage", name: "إدارة الطلاب", desc: "بحث وملفات ومجموعات وإجراءات جماعية", group: "الطلاب", nameEn: "Student management", descEn: "Search, profiles, groups and bulk actions", groupEn: "Students", default: true, plans: ["free", "basic", "pro", "enterprise"] },
+  { id: "coupons", name: "الكوبونات والمدفوعات", desc: "كوبونات خصم ومحفظة وتحصيل", group: "التشغيل", nameEn: "Coupons and payments", descEn: "Discount coupons, wallet and collection", groupEn: "Operations", default: false, plans: ["basic", "pro", "enterprise"] },
+  { id: "site", name: "موقع الأكاديمية والنشر", desc: "محرر الموقع والنشر على لينك", group: "التشغيل", nameEn: "Academy site and publishing", descEn: "Site editor and publishing on your own link", groupEn: "Operations", default: true, plans: ["free", "basic", "pro", "enterprise"] },
+  { id: "directory", name: "الظهور في الدليل", desc: "ظهور الأكاديمية في دليل المنصة", group: "النمو", nameEn: "Directory listing", descEn: "Your academy shows in the platform directory", groupEn: "Growth", default: false, plans: ["pro", "enterprise"] },
+  { id: "contests", name: "المسابقات", desc: "مسابقات ولوحة صدارة", group: "النمو", nameEn: "Contests", descEn: "Contests and a leaderboard", groupEn: "Growth", default: false, plans: ["basic", "pro", "enterprise"] },
+  { id: "analytics", name: "تقارير متقدمة", desc: "تحليلات الحضور والدرجات والتحويل", group: "النمو", nameEn: "Advanced reports", descEn: "Attendance, grades and conversion analytics", groupEn: "Growth", default: false, plans: ["basic", "pro", "enterprise"] },
+  { id: "team", name: "فريق العمل والصلاحيات", desc: "إضافة أعضاء فريق بأدوار وصلاحيات لكل مدرس", group: "الفريق", nameEn: "Team and permissions", descEn: "Add team members with roles and permissions per teacher", groupEn: "Team", default: false, plans: ["enterprise"] },
+  { id: "bulk", name: "الإجراءات الجماعية", desc: "تحديد طلاب بالجملة وإضافة لمجموعة أو إرسال دعوة", group: "الفريق", nameEn: "Bulk actions", descEn: "Select students in bulk, add them to a group or send an invite", groupEn: "Team", default: false, plans: ["pro", "enterprise"] },
 ];
 
 
@@ -99,6 +102,14 @@ export const TOOL_IDS = TOOLS.map((t) => t.id);
 export const TOOL_META = TOOLS;
 
 export const FEATURE_IDS = FEATURES.map((f) => f.id);
+
+/** أسماء ووصف الباقات بالإنجليزي — مربوطة بالـslug عشان تفضل صح حتى لو الأدمن غيّر الاسم العربي */
+export const PLAN_EN: Record<string, { name: string; tagline: string }> = {
+  free: { name: "Free plan", tagline: "One course and 50 students — no card" },
+  basic: { name: "Basic plan", tagline: "3 courses and 150 students with certificates and contests" },
+  pro: { name: "Pro plan", tagline: "10 courses and 500 students with live classes and tools" },
+  enterprise: { name: "Enterprise plan", tagline: "Unlimited courses and students with team access" },
+};
 
 export const DEFAULT_PLANS = [
   { slug: "free", name: "الباقة المجانية", tagline: "كورس واحد و٥٠ طالب — بدون كارت", price: 0, priceMonthly: 0, priceYearly: 0, days: 30, features: FEATURES.filter((f) => f.plans.includes("free") && f.id !== "team").map((f) => f.id), isDefault: true, available: true, sort: 10, limits: { courses: 1, students: 50 } },
@@ -479,15 +490,17 @@ export async function publicPlans(ctx: Ctx) {
   const admin = { tenantId: null, userId: "system", role: "platform_admin" as const };
   const rows: any[] = await runAs(admin, () => (M.Plan as any).find({}).sort({ sort: 1 }).lean()) as any[];
   return ok({
-    allFeatures: FEATURES.map((f) => ({ id: f.id, name: f.name })),
+    allFeatures: FEATURES.map((f) => ({ id: f.id, name: f.name, nameEn: f.nameEn || f.name, desc: f.desc, descEn: f.descEn || f.desc, group: f.group, groupEn: f.groupEn || f.group })),
     plans: rows.map((p) => ({
       slug: p.slug, name: p.name, tagline: p.tagline,
+      nameEn: PLAN_EN[p.slug]?.name || p.nameEn || p.name,
+      taglineEn: PLAN_EN[p.slug]?.tagline || p.taglineEn || p.tagline,
       priceMonthly: Number(p.priceMonthly ?? p.price ?? 0),
       priceYearly: Number(p.priceYearly ?? 0),
       currency: p.currency || "EGP",
       features: (p.features || []).map((id: string) => {
         const f = FEATURES.find((x) => x.id === id);
-        return { id, name: f?.name || id };
+        return { id, name: f?.name || id, nameEn: f?.nameEn || f?.name || id };
       }),
       limits: { courses: Number(p.limits?.courses || 0), students: Number(p.limits?.students || 0) },
       available: p.available !== false, isDefault: !!p.isDefault,
