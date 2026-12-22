@@ -10,12 +10,12 @@ const oid = (s?: string) => (s && /^[a-f0-9]{24}$/i.test(s) ? s : null);
 
 /** مكتبة أشكال الشهادات — كل شكل بلونه وخطه، والمدرس يعدّل النصوص */
 export const CERT_STYLES = [
-  { id: "classic", name: "كلاسيكي", brandColor: "#0e5c4a", accentColor: "#c8912f", font: "serif", desc: "إطار مزدوج وتوقيعين — رسمي وهادئ" },
-  { id: "modern", name: "مودرن", brandColor: "#1d4ed8", accentColor: "#0ea5e9", font: "sans", desc: "شرايط ملوّنة وزوايا ناعمة" },
-  { id: "kids", name: "أطفال", brandColor: "#db2777", accentColor: "#f59e0b", font: "sans", desc: "ألوان مرحة ونجوم — للابتدائي" },
-  { id: "gold", name: "ذهبي", brandColor: "#7c5a10", accentColor: "#d4af37", font: "serif", desc: "إطار ذهبي وختم بارز — للتفوق" },
-  { id: "minimal", name: "بسيط", brandColor: "#111827", accentColor: "#9ca3af", font: "sans", desc: "أبيض وأسود، مساحة واسعة" },
-  { id: "quran", name: "قرآن", brandColor: "#065f46", accentColor: "#d4af37", font: "serif", desc: "زخرفة إسلامية هادئة" },
+  { id: "classic", name: "كلاسيكي", nameEn: "Classic", brandColor: "#0e5c4a", accentColor: "#c8912f", font: "serif", desc: "إطار مزدوج وتوقيعين — رسمي وهادئ", descEn: "A double frame and two signatures — formal and calm" },
+  { id: "modern", name: "مودرن", nameEn: "Modern", brandColor: "#1d4ed8", accentColor: "#0ea5e9", font: "sans", desc: "شرايط ملوّنة وزوايا ناعمة", descEn: "Colour ribbons and soft corners" },
+  { id: "kids", name: "أطفال", nameEn: "Kids", brandColor: "#db2777", accentColor: "#f59e0b", font: "sans", desc: "ألوان مرحة ونجوم — للابتدائي", descEn: "Playful colours and stars — for primary school" },
+  { id: "gold", name: "ذهبي", nameEn: "Gold", brandColor: "#7c5a10", accentColor: "#d4af37", font: "serif", desc: "إطار ذهبي وختم بارز — للتفوق", descEn: "A gold frame and a raised seal — for top marks" },
+  { id: "minimal", name: "بسيط", nameEn: "Minimal", brandColor: "#111827", accentColor: "#9ca3af", font: "sans", desc: "أبيض وأسود، مساحة واسعة", descEn: "Black and white with plenty of space" },
+  { id: "quran", name: "قرآن", nameEn: "Quran", brandColor: "#065f46", accentColor: "#d4af37", font: "serif", desc: "زخرفة إسلامية هادئة", descEn: "A calm Islamic ornament" },
 ];
 
 function newSerial() {
@@ -52,6 +52,7 @@ export async function certTemplates(ctx: Ctx, id?: string) {
       const t: any = await asAdmin(() => (M.CertificateTemplate as any).create({
         tenantId: tid,
         name: String(b.name || "شهادة جديدة"),
+        nameEn: String(b.nameEn || ""),
         style: style.id,
         orientation: b.orientation === "portrait" ? "portrait" : "landscape",
         title: String(b.title || "شهادة إتمام"),
@@ -80,7 +81,7 @@ export async function certTemplates(ctx: Ctx, id?: string) {
 
     if (ctx.method === "PATCH") {
       const b = ctx.body || {};
-      for (const k of ["name", "title", "subtitle", "body", "footer", "brandColor", "accentColor", "sealText", "signatureName"]) {
+      for (const k of ["name", "nameEn", "title", "subtitle", "body", "footer", "brandColor", "accentColor", "sealText", "signatureName"]) {
         if (b[k] !== undefined) tpl[k] = String(b[k]);
       }
       if (b.style !== undefined && CERT_STYLES.some((s) => s.id === b.style)) tpl.style = b.style;
@@ -201,7 +202,7 @@ export async function certificatesList(ctx: Ctx) {
         return {
           id: String(c._id), serial: c.serial, studentName: c.studentName, courseTitle: c.courseTitle,
           title: c.title, scoreText: c.scoreText, issuedAt: c.issuedAt,
-          template: t ? { id: String(t._id), name: t.name, style: t.style } : null,
+          template: t ? { id: String(t._id), name: t.name, nameEn: t.nameEn || "", style: t.style } : null,
           verifyUrl: `/verify/?code=${c.serial}`,
         };
       }),
@@ -225,7 +226,7 @@ export async function verifyCertificate(ctx: Ctx) {
       serial: cert.serial, student: cert.studentName, course: cert.courseTitle,
       academy: tenant?.name || cert.academyName, title: cert.title,
       score: cert.scoreText, issuedAt: cert.issuedAt,
-      template: tpl ? { name: tpl.name, style: tpl.style, brandColor: tpl.brandColor, accentColor: tpl.accentColor } : null,
+      template: tpl ? { name: tpl.name, nameEn: tpl.nameEn || "", style: tpl.style, brandColor: tpl.brandColor, accentColor: tpl.accentColor } : null,
     },
   });
 }

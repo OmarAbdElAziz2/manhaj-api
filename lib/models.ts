@@ -360,6 +360,7 @@ const certSchema = new Schema({
 
 const certTemplateSchema = new Schema({
   name: String,
+  nameEn: String,
   style: { type: String, default: "classic" },
   orientation: { type: String, enum: ["landscape", "portrait"], default: "landscape" },
   title: { type: String, default: "شهادة إتمام" },
