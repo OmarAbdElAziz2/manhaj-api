@@ -7,7 +7,7 @@ import { listContests, createContest, getContest, enterContest, submitContest, c
 import { gradeSheet, acceptAutoGrade, publicCourse, publicCourses, publicTeacher } from "@/lib/api-vision";
 import { sessions, revokeSession, revokeAllSessions, lessonCheckpoints, setCheckpoints, answerCheckpoint } from "@/lib/api-session";
 import { startAttempt, tabSwitch, submitTimed, bookings, createBooking, payBooking } from "@/lib/api-exams2";
-import { certTemplates, issueCertificates, certificatesList, verifyCertificate, certificateDetail, certificatePdf, certificatesPdf } from "@/lib/certificates";
+import { certTemplates, issueCertificates, certificatesList, verifyCertificate, certificateDetail, certificatePdf, certificatesPdf, dedupeCertificates } from "@/lib/certificates";
 import { teacherHome, adminHome, health } from "@/lib/home";
 import { toolsCatalog, buyTool, adminToolPricing, adminToolPurchases, decksApi } from "@/lib/tools";
 import { rescueDashboard, rescueScan, rescueRules, rescueCase } from "@/lib/rescue";
@@ -186,6 +186,7 @@ async function handle(req: Request, method: string) {
     if (a === "admin" && b === "tool-pricing") return await adminToolPricing(ctx);
     if (a === "admin" && b === "tool-purchases" && !c) return await adminToolPurchases(ctx);
     if (a === "admin" && b === "tool-purchases" && c) return await adminToolPurchases(ctx, c);
+    if (a === "admin" && b === "certificates" && c === "dedupe") return method === "POST" ? await dedupeCertificates(ctx) : err("METHOD_NOT_ALLOWED", 405);
     if (a === "admin" && b === "stats") return await adminStats(ctx);
     if (a === "admin" && b === "teachers" && !c) return await adminTeachersV2(ctx);
     if (a === "admin" && b === "teachers" && c === "export") return await adminExportTenant(ctx, parts[3]);

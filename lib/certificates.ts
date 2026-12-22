@@ -409,3 +409,21 @@ export async function certificatesPdf(ctx: Ctx): Promise<Response> {
     return pdfResponse(bytes, `certificates-${stamp}.pdf`);
   });
 }
+
+/** تنظيف شهادات مكررة: نسيب الأقدم لكل (طالب + كورس) ونمسح الزيادة — سوبر أدمن بس */
+export async function dedupeCertificates(ctx: Ctx) {
+  return inTenant(ctx, async () => {
+    if (!needRole(ctx, "platform_admin")) return err("FORBIDDEN", 403);
+    const admin = { tenantId: null, userId: "system", role: "platform_admin" as const };
+    const rows: any[] = await asAdmin(() => (M.Certificate as any).find({}).sort({ issuedAt: 1, _id: 1 }).lean()) as any[];
+    const keep = new Map<string, string>();
+    const drop: string[] = [];
+    for (const c of rows) {
+      const key = `${String(c.tenantId)}:${String(c.studentId)}:${String(c.courseId || "")}`;
+      if (!keep.has(key)) { keep.set(key, String(c._id)); continue; }
+      drop.push(String(c._id));
+    }
+    if (drop.length) await asAdmin(() => (M.Certificate as any).deleteMany({ _id: { $in: drop } }));
+    return ok({ total: rows.length, kept: keep.size, deleted: drop.length });
+  });
+}
