@@ -707,7 +707,10 @@ export async function meOverview(ctx: Ctx) {
     want("invoices") ? grab(listInvoices) : Promise.resolve({}),
     want("exams") ? grab(listExams) : Promise.resolve({}),
   ]);
-  const me: any = await M.User.findById(ctx.user!.userId).select("studentId role name").lean();
+  // لازم سياق مستأجر للقراءة من User (الدالة دي بتتنادى بره inTenant)
+  const me: any = ctx.user
+    ? await runAs(ctx.user as any, () => M.User.findById(ctx.user!.userId).select("studentId role name").lean())
+    : null;
   return ok({
     studentId: me?.studentId ? String(me.studentId) : null,
     role: me?.role || ctx.user!.role,
