@@ -283,13 +283,11 @@ export async function archiveCourse(ctx: Ctx, id: string) {
   return inTenant(ctx, async () => {
     if (!needRole(ctx, "teacher")) return err("FORBIDDEN", 403);
     if (!isId(id)) return err("COURSE_NOT_FOUND_OR_FOREIGN", 404);
-    const c: any = await M.Course.findById(id);
+    const c: any = await M.Course.findById(id).lean();
     if (!c) return err("COURSE_NOT_FOUND_OR_FOREIGN", 404);
-    c.archived = true;
-    c.archivedAt = new Date();
-    c.published = false;
-    await c.save();
-    return ok({ archived: true, course: { _id: String(c._id), title: c.title } });
+    // strict:false عشان العلم يتكتب حتى لو السكيما في نسخة قديمة مش شايفاه
+    await (M.Course as any).updateOne({ _id: id }, { $set: { archived: true, archivedAt: new Date(), published: false } }, { strict: false });
+    return ok({ archived: true, course: { _id: String(id), title: c.title } });
   });
 }
 
