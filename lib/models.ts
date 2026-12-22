@@ -225,6 +225,17 @@ const behaviorPointSchema = new Schema({
 }, opts);
 behaviorPointSchema.index({ tenantId: 1, studentId: 1 });
 
+
+/** سجل نشاط الأكاديمية/المنصة — أساس «ذاكرة الأكاديمية» */
+const activityLogSchema = new Schema({
+  tenantId: { type: Schema.Types.ObjectId, index: true },
+  actorUserId: Schema.Types.ObjectId,
+  action: String, entity: String, entityId: Schema.Types.ObjectId,
+  meta: Schema.Types.Mixed,
+  at: { type: Date, default: Date.now },
+}, opts);
+activityLogSchema.index({ tenantId: 1, at: -1 });
+
 const watchSchema = new Schema({
   studentId: Schema.Types.ObjectId, lessonId: Schema.Types.ObjectId,
   positionSec: Number, watchedSec: Number, completed: Boolean, at: { type: Date, default: Date.now },
@@ -484,6 +495,7 @@ export const M = {
   Refund: make("Refund", refundSchema),
   PlatformSettings: make("PlatformSettings", platformSettingsSchema),
   BehaviorPoint: make("BehaviorPoint", behaviorPointSchema),
+  ActivityLog: make("ActivityLog", activityLogSchema),
   Group: make("Group", groupSchema),
   StudentNote: make("StudentNote", studentNoteSchema),
   Attendance: make("Attendance", attendanceSchema),

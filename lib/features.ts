@@ -111,7 +111,19 @@ export async function ensurePlans() {
   await connect();
   const admin = { tenantId: null, userId: "system", role: "platform_admin" as const };
   const count = await runAs(admin, () => (M.Plan as any).countDocuments({}));
-  if (count > 0) return;
+  if (count > 0) {
+    // مزامنة خفيفة: أي ميزة اتضافت لباقة في الكود بتتضاف للباقة المحفوظة (بدون حذف أي حاجة)
+    for (const p of DEFAULT_PLANS) {
+      const doc: any = await runAs(admin, () => (M.Plan as any).findOne({ slug: p.slug }).lean());
+      if (!doc) continue;
+      const current: string[] = doc.features || [];
+      const missing = (p.features as string[]).filter((f) => !current.includes(f));
+      if (missing.length) {
+        await runAs(admin, () => (M.Plan as any).updateOne({ slug: p.slug }, { $set: { features: [...current, ...missing] } }));
+      }
+    }
+    return;
+  }
   for (const p of DEFAULT_PLANS) {
     await runAs(admin, () => M.Plan.create({ ...p, currency: "EGP" }));
   }
@@ -145,10 +157,13 @@ export async function resolveFeatures(tenant: any): Promise<ResolvedFeatures> {
   const planFeatures: string[] = plan?.features || [];
   const tenantOverrides = tenants[String(tenant?._id || tenant?.id || "")] || {};
 
+  const isTrial = planSlug === "trial";
   const features: FeatureState[] = FEATURES.map((f) => {
     const inPlan = planFeatures.includes(f.id);
-    let enabled = inPlan || f.default;
-    let source: FeatureState["source"] = inPlan ? "plan" : "default";
+    // الباقة التجريبية بتفتح الميزات اللي معلّمة إنها متاحة في trial (زي فريق العمل بحد ٣)
+    const trialAllows = isTrial && (f.plans || []).includes("trial");
+    let enabled = inPlan || f.default || trialAllows;
+    let source: FeatureState["source"] = inPlan ? "plan" : (trialAllows ? "plan" : "default");
     if (typeof global[f.id] === "boolean") { enabled = global[f.id]; source = "global"; }
     if (typeof tenantOverrides[f.id] === "boolean") { enabled = tenantOverrides[f.id]; source = "tenant"; }
     return { id: f.id, enabled, source };

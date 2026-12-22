@@ -1,5 +1,6 @@
 import { authAction, listCourses, createCourse, getCourse, treeOp, updateTenant, getTenant, listStudents, enroll, listInvoices, getLesson, getStudent, getMyProfile, fixPaidTotals, cleanupTestData, ok, err } from "@/lib/api-core";
 import { behaviorPoints, awardBehaviorPoints } from "@/lib/api-behavior";
+import { adminDeleteUser, adminArchiveUser } from "@/lib/admin-users";
 import { createIntent, listIntents, refundIntent, paymentWebhook, mockSettle, getPaymentSettings, updatePaymentSettings } from "@/lib/api-payments";
 import { runIsolationTest } from "@/lib/selftest";
 import { listContests, createContest, getContest, enterContest, submitContest, contestResults, publicContests, updateContest, deleteContest, publicLeaderboard } from "@/lib/contests";
@@ -74,6 +75,8 @@ async function handle(req: Request, method: string) {
       certificates: "certificates", "certificate-templates": "certificates", groups: "manage", cohorts: "manage", attendance: "manage", grades: "manage", "parent-records": "parents",
     };
     if (a === "team" && b === "me" && !c) return await teamMe(ctx);
+    if (a === "admin" && b === "user" && c && method === "DELETE") return await adminDeleteUser(ctx, c);
+    if (a === "admin" && b === "user" && c && parts[3] === "archive" && method === "POST") return await adminArchiveUser(ctx, c);
     if (a === "behavior-points" && method === "GET") return await behaviorPoints(ctx);
     if (a === "behavior-points" && method === "POST") return await awardBehaviorPoints(ctx);
 
