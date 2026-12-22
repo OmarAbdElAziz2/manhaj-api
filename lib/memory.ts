@@ -242,7 +242,10 @@ export async function impactedStudents(ctx: Ctx) {
       const nameOf = new Map(students.map((s: any) => [String(s._id), s.name]));
       return ok({
         oldVersion: [...new Set([...studied, ...watchedIds])].map((sid) => ({ studentId: sid, name: nameOf.get(sid) || "" })),
-        newVersion: enrolls.map((e) => String(e.studentId)).filter((sid) => !studied.includes(sid) && !watchedIds.includes(sid)).map((sid) => ({ studentId: sid, name: nameOf.get(sid) || "" })),
+        // طالب واحد لكل صف: التسجيلات ممكن تتكرر لنفس الطالب
+        newVersion: [...new Set(enrolls.map((e) => String(e.studentId)))]
+          .filter((sid) => !studied.includes(sid) && !watchedIds.includes(sid))
+          .map((sid) => ({ studentId: sid, name: nameOf.get(sid) || "" })),
         total: allIds.length,
       });
     }
