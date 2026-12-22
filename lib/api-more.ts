@@ -1,5 +1,5 @@
 import { M } from "./models";
-import { inTenant, ok, err, needRole, type Ctx } from "./api-core";
+import { inTenant, ok, err, needRole, isId, type Ctx } from "./api-core";
 import { recordVersion } from "./memory";
 import { recordSale } from "./money";
 
@@ -117,6 +117,9 @@ export async function watch(ctx: Ctx) {
     if (u.role !== "student") return err("FORBIDDEN", 403);
     const user = await M.User.findById(u.userId).lean() as any;
     const { lessonId, positionSec, watchedSec, completed } = ctx.body;
+    // معرّف مش ObjectId صالح = طلب غلط (400) مش 500 ولا no-op صامت
+    if (!isId(lessonId)) return err("INVALID_LESSON_ID", 400, { hint: "lessonId لازم يكون معرّف الدرس الكامل (٢٤ حرف)." });
+    if (ctx.body?.courseId && !isId(ctx.body.courseId)) return err("INVALID_COURSE_ID", 400, { hint: "courseId لازم يكون معرّف الكورس الكامل (٢٤ حرف)." });
     // تسجيل المشاهدة idempotent: إعادة الطلب على نفس الدرس مش المفروض تكسر التقدم
     try {
       await M.WatchEvent.findOneAndUpdate(
