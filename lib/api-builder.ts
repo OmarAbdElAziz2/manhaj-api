@@ -1,6 +1,7 @@
 import mongoose from "mongoose";
 import { M } from "./models";
 import { inTenant, ok, err, needRole, type Ctx } from "./api-core";
+import { recordVersion } from "./memory";
 import { canPublish } from "./site";
 
 /** الحقول اللي المدرس يقدر يعدّلها في الكورس من باني الكورسات */
@@ -58,8 +59,16 @@ export async function builderOp(ctx: Ctx, courseId: string) {
       if (patch.certificate !== undefined) patch.certificate = !!patch.certificate;
       if (patch.outcomes !== undefined && !Array.isArray(patch.outcomes)) patch.outcomes = [];
       if (patch.faq !== undefined && !Array.isArray(patch.faq)) patch.faq = [];
+      const beforeCourse = { title: course.title, subtitle: course.subtitle, description: course.description, price: course.price, outcomes: course.outcomes, faq: course.faq };
       Object.assign(course, patch);
       await course.save();
+      const changedFields = Object.keys(patch).join("، ");
+      await recordVersion(ctx, {
+        entityType: "course", entityId: course._id, courseId: course._id,
+        before: beforeCourse,
+        after: { title: course.title, subtitle: course.subtitle, description: course.description, price: course.price, outcomes: course.outcomes, faq: course.faq },
+        summary: `تعديل بيانات الكورس: ${changedFields}`,
+      });
       return ok({ course });
     }
 
@@ -107,8 +116,15 @@ export async function builderOp(ctx: Ctx, courseId: string) {
       if (patch.durationSec !== undefined) patch.durationSec = Math.max(0, numOr(patch.durationSec, 0));
       if (patch.published !== undefined) patch.published = !!patch.published;
       if (patch.free !== undefined) patch.free = !!patch.free;
+      const beforeLesson = { title: l.title, content: l.content, summary: l.summary, durationSec: l.durationSec, published: l.published, free: l.free, videoKey: l.videoKey };
       Object.assign(l, patch);
       await course.save();
+      await recordVersion(ctx, {
+        entityType: "lesson", entityId: l._id, courseId: course._id,
+        before: beforeLesson,
+        after: { title: l.title, content: l.content, summary: l.summary, durationSec: l.durationSec, published: l.published, free: l.free, videoKey: l.videoKey },
+        summary: `تعديل درس «${String(l.title || "")}»: ${Object.keys(patch).join("، ")}`,
+      });
       return ok({ course });
     }
 

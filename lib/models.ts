@@ -461,6 +461,22 @@ const toolPurchaseSchema = new Schema({
   startsAt: Date, expiresAt: Date, decidedAt: Date, note: String,
 }, opts);
 
+const contentVersionSchema = new Schema({
+  entityType: { type: String, enum: ["course", "lesson", "exam", "question", "assignment", "note", "attachment"], default: "lesson" },
+  entityId: { type: Schema.Types.ObjectId },
+  courseId: { type: Schema.Types.ObjectId, ref: "Course" },
+  version: { type: Number, default: 1 },
+  op: { type: String, default: "update" },
+  summary: String,
+  before: Schema.Types.Mixed,
+  after: Schema.Types.Mixed,
+  userId: { type: Schema.Types.ObjectId },
+  userName: String,
+  at: { type: Date, default: Date.now },
+}, opts);
+contentVersionSchema.index({ tenantId: 1, entityType: 1, entityId: 1, version: -1 });
+contentVersionSchema.index({ tenantId: 1, at: -1 });
+
 const skillSchema = new Schema({
   kind: { type: String, enum: ["topic", "skill", "concept", "objective", "unit"], default: "topic" },
   name: String,
@@ -577,6 +593,7 @@ export const M = {
   ToolPurchase: make("ToolPurchase", toolPurchaseSchema),
   Deck: make("Deck", deckSchema),
   Setting: make("Setting", settingSchema, false),
+  ContentVersion: make("ContentVersion", contentVersionSchema),
   Skill: make("Skill", skillSchema),
   LessonSkill: make("LessonSkill", lessonSkillSchema),
   QuestionSkill: make("QuestionSkill", questionSkillSchema),
