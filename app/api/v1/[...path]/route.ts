@@ -13,6 +13,7 @@ import { toolsCatalog, buyTool, adminToolPricing, adminToolPurchases, decksApi }
 import { rescueDashboard, rescueScan, rescueRules, rescueCase } from "@/lib/rescue";
 import { skillsApi, studentMastery, classMastery } from "@/lib/mastery";
 import { versionsApi, restoreVersion, impactedStudents, activityFeed } from "@/lib/memory";
+import { parentProactiveReport, reportSettings } from "@/lib/parent-report";
 import { adminStats, adminTeachers as adminTeachersV2, adminTeacherDetail, adminDeleteTenant, adminAllStudents, adminUpdateUser, adminExportTenant, adminImportTenant, adminExportStudent, adminImportStudent } from "@/lib/admin-manage";
 import { studentsHub, createStudent, studentProfile, studentNotes, studentParent, bulkStudents, cohortsApi, attendanceApi, gradesApi, parentsHub } from "@/lib/students2";
 import { groups, createGroup, addMembers, issueCertificate, certificates, schedule, addSlot, checkSlot, referrals, createReferral, redeemReferral } from "@/lib/api-teaching";
@@ -151,6 +152,8 @@ async function handle(req: Request, method: string) {
     if (a === "admin" && b === "home") return await adminHome(ctx);
     if (a === "decks" && !b) return await decksApi(ctx);
     if (a === "decks" && b) return await decksApi(ctx, b);
+    if (a === "parents" && b === "report") return await parentProactiveReport(ctx);
+    if (a === "parents" && b === "report-settings") return await reportSettings(ctx);
     if (a === "memory" && b === "versions" && !c) return await versionsApi(ctx);
     if (a === "memory" && b === "versions" && c === "restore" && method === "POST") return await restoreVersion(ctx, parts[3]);
     if (a === "memory" && b === "versions" && c) return await versionsApi(ctx, c);

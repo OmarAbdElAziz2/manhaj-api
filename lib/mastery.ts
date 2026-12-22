@@ -36,7 +36,7 @@ function confidenceOf(answered: number, attempts: number) {
 }
 
 /** إتقان الطالب لكل مهارة من محاولاته (وزن بالنقاط + حداثة النتيجة) */
-function computeMastery(attempts: any[], examsById: Map<string, any>, tagsByExam: Map<string, any[]>, skills: any[]) {
+export function computeMastery(attempts: any[], examsById: Map<string, any>, tagsByExam: Map<string, any[]>, skills: any[]) {
   const skillAgg = new Map<string, { w: number; wh: number; answered: number; attempts: Set<string>; lastAt: number }>();
   const now = Date.now();
 
