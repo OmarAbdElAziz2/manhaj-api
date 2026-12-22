@@ -168,11 +168,9 @@ export async function skillsApi(ctx: Ctx, id?: string) {
       const skillIds = Array.isArray(b.skillIds) ? b.skillIds.filter(isId) : [];
       if (b.lessonId) {
         if (!isId(b.lessonId)) return err("BAD_LESSON", 400);
-        await M.LessonSkill.updateOne(
-          { courseId: isId(b.courseId) ? b.courseId : null, lessonId: b.lessonId },
-          { $set: { skillIds } },
-          { upsert: true },
-        );
+        const existing: any = await M.LessonSkill.findOne({ lessonId: b.lessonId }).select("_id").lean();
+        if (existing) await M.LessonSkill.updateOne({ _id: existing._id }, { $set: { skillIds, courseId: isId(b.courseId) ? b.courseId : undefined } });
+        else await M.LessonSkill.create({ courseId: isId(b.courseId) ? b.courseId : null, lessonId: b.lessonId, skillIds });
         return ok({ ok: true, lessonId: b.lessonId, skillIds });
       }
       if (b.examId) {
@@ -180,11 +178,10 @@ export async function skillsApi(ctx: Ctx, id?: string) {
         const indexes = Array.isArray(b.indexes) ? b.indexes.map(Number) : [Number(b.qIndex)];
         for (const qi of indexes) {
           if (!Number.isFinite(qi) || qi < 0) continue;
-          await M.QuestionSkill.updateOne(
-            { examId: b.examId, qIndex: qi },
-            { $set: { skillIds, difficulty: ["easy", "medium", "hard"].includes(String(b.difficulty)) ? b.difficulty : "medium" } },
-            { upsert: true },
-          );
+          const diff = ["easy", "medium", "hard"].includes(String(b.difficulty)) ? b.difficulty : "medium";
+          const found: any = await M.QuestionSkill.findOne({ examId: b.examId, qIndex: qi }).select("_id").lean();
+          if (found) await M.QuestionSkill.updateOne({ _id: found._id }, { $set: { skillIds, difficulty: diff } });
+          else await M.QuestionSkill.create({ examId: b.examId, qIndex: qi, skillIds, difficulty: diff });
         }
         return ok({ ok: true, examId: b.examId, indexes });
       }
