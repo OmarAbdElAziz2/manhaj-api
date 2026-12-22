@@ -57,6 +57,7 @@ export async function recordVersion(
       after: data.after ?? null,
       userId: ctx?.user?.userId || null,
       userName: String(ctx?.user?.name || ctx?.user?.email || "مستخدم"),
+      userNameEn: String(ctx?.user?.name || ctx?.user?.email || "User"),
     });
     return version;
   } catch {
