@@ -19,7 +19,7 @@ import { studentsHub, createStudent, studentProfile, studentNotes, studentParent
 import { groups, createGroup, addMembers, issueCertificate, certificates, schedule, addSlot, checkSlot, referrals, createReferral, redeemReferral } from "@/lib/api-teaching";
 import { wallet, walletTopup, requestPayout, decidePayout, adminPayouts, platformMoney } from "@/lib/money";
 import { indexCourse, ask, escalate, tutorQueue, tutorInsights, providerInfo, setUsageCap } from "@/lib/tutor";
-import { assignments, createAssignment, submitAssignment, gradeSubmission, questions, addQuestion, examFromBank, coupons, createCoupon, redeemCoupon, createInstallments, payInstallment } from "@/lib/api-extras";
+import { assignments, createAssignment, submitAssignment, gradeSubmission, questions, addQuestion, examFromBank, coupons, createCoupon, updateCoupon, deleteCoupon, redeemCoupon, createInstallments, payInstallment } from "@/lib/api-extras";
 import { listExams, createExam, publishExam, submitAttempt, watch, analytics, paymentIntent, confirmPayment, redeemVoucher, parentsAction, adminOverview, listPayments } from "@/lib/api-more";
 import { builderOp } from "@/lib/api-builder";
 import { meetings, createMeeting, updateMeeting, deleteMeeting, joinMeeting } from "@/lib/api-meetings";
@@ -275,6 +275,8 @@ async function handle(req: Request, method: string) {
     if (a === "questions" && !b) return method === "GET" ? await questions(ctx) : await addQuestion(ctx);
     if (a === "exams" && b && c === "from-bank") return await examFromBank(ctx, b);
     if (a === "coupons" && !b) return method === "GET" ? await coupons(ctx) : await createCoupon(ctx);
+    if (a === "coupons" && b && method === "PATCH") return await updateCoupon(ctx, b);
+    if (a === "coupons" && b && method === "DELETE") return await deleteCoupon(ctx, b);
     if (a === "coupons" && b === "redeem") return await redeemCoupon(ctx);
     if (a === "contests" && !b) return method === "GET" ? await listContests(ctx) : await createContest(ctx);
     if (a === "contests" && b && method === "PATCH") return await updateContest(ctx, b);
@@ -286,29 +288,34 @@ async function handle(req: Request, method: string) {
     if (a === "contests" && b) return await getContest(ctx, b);
     if (a === "public" && b === "contests") return await publicContests(ctx);
     if (a === "public" && b === "teacher") return await publicTeacher(ctx);
-    if (a === "invoices" && !b) return await listInvoices(ctx);
-    if (a === "lessons" && b) return await getLesson(ctx, b);
+    if (a === "invoices" && !b) return method === "GET" ? await listInvoices(ctx) : err("METHOD_NOT_ALLOWED", 405);
+    if (a === "lessons" && b && !c) {
+      // تعديل الدرس من باني الكورسات (POST /courses/:id/builder) — مش من هنا
+      if (method === "GET") return await getLesson(ctx, b);
+      return err("METHOD_NOT_ALLOWED", 405, { hint: "تعديل الدرس من باني الكورسات: POST /courses/:id/builder." });
+    }
+    if (a === "lessons" && b && c) return err("NOT_FOUND", 404);
     if (a === "students" && b && !c && method === "GET") return await getStudent(ctx, b);
     // أي مسار فرعي تاني تحت /students/ مش معروف: 404 بدل ما يرجّع بيانات الطالب
     if (a === "students" && b && c) return err("NOT_FOUND", 404);
-    if (a === "profile") return await getMyProfile(ctx);
+    if (a === "profile") return method === "GET" ? await getMyProfile(ctx) : err("METHOD_NOT_ALLOWED", 405);
     if (a === "me" && b === "overview" && method === "GET") return await meOverview(ctx);
-    if (a === "admin" && b === "fix-paidtotal") return await fixPaidTotals(ctx);
-    if (a === "admin" && b === "cleanup") return await cleanupTestData(ctx);
-    if (a === "enrollments" && !b) return await enroll(ctx);
+    if (a === "admin" && b === "fix-paidtotal") return method === "POST" ? await fixPaidTotals(ctx) : err("METHOD_NOT_ALLOWED", 405);
+    if (a === "admin" && b === "cleanup") return method === "POST" ? await cleanupTestData(ctx) : err("METHOD_NOT_ALLOWED", 405);
+    if (a === "enrollments" && !b) return method === "POST" ? await enroll(ctx) : err("METHOD_NOT_ALLOWED", 405);
     if (a === "enrollments" && b && c === "pay-installment") return await payInstallment(ctx, b);
     if (a === "access-codes" && !b) return method === "GET" ? await listCodes(ctx) : await createCode(ctx);
     if (a === "access-codes" && b && method === "PATCH") return await updateCode(ctx, b);
     if (a === "access-codes" && b && method === "DELETE") return await deleteCode(ctx, b);
-    if (a === "access" && b === "redeem") return await redeemCode(ctx);
+    if (a === "access" && b === "redeem") return method === "POST" ? await redeemCode(ctx) : err("METHOD_NOT_ALLOWED", 405);
     if (a === "meetings" && !b) return method === "GET" ? await meetings(ctx) : await createMeeting(ctx);
-    if (a === "meetings" && b && c === "join") return await joinMeeting(ctx, b);
+    if (a === "meetings" && b && c === "join") return method === "POST" ? await joinMeeting(ctx, b) : err("METHOD_NOT_ALLOWED", 405);
     if (a === "meetings" && b && method === "PATCH") return await updateMeeting(ctx, b);
     if (a === "meetings" && b && method === "DELETE") return await deleteMeeting(ctx, b);
-    if (a === "admin" && b === "overview") return await adminOverview(ctx);
-    if (a === "admin" && b === "students") return await adminStudents(ctx);
-    if (a === "admin" && b === "teachers") return await adminTeachers(ctx);
-    if (a === "admin" && b === "revenue") return await adminRevenue(ctx);
+    if (a === "admin" && b === "overview") return method === "GET" ? await adminOverview(ctx) : err("METHOD_NOT_ALLOWED", 405);
+    if (a === "admin" && b === "students") return method === "GET" ? await adminStudents(ctx) : err("METHOD_NOT_ALLOWED", 405);
+    if (a === "admin" && b === "teachers") return method === "GET" ? await adminTeachers(ctx) : err("METHOD_NOT_ALLOWED", 405);
+    if (a === "admin" && b === "revenue") return method === "GET" ? await adminRevenue(ctx) : err("METHOD_NOT_ALLOWED", 405);
     if (a === "admin" && b === "tenant" && method === "PATCH") return await adminTenantUpdate(ctx);
     if (a === "admin" && b === "user" && method === "PATCH") return await adminUserUpdate(ctx);
     return err("NOT_FOUND", 404);
