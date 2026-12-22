@@ -24,7 +24,7 @@ export async function studentsHub(ctx: Ctx) {
     const page = Math.max(1, Number(ctx.query.get("page") || 1));
     const per = Math.min(100, Math.max(10, Number(ctx.query.get("per") || 25)));
 
-    const [students, enrollments, payments, cohorts, links, parents, courses] = await Promise.all([
+    const [students, enrollments, payments, cohorts, links, parents, courses, users] = await Promise.all([
       M.Student.find({}).select("name phone email grade status cohortIds joinedAt lastSeenAt source").lean(),
       M.Enrollment.find({}).select("studentId courseId paid paidTotal").lean(),
       M.Payment.find({}).select("studentId amount status").lean(),
@@ -32,7 +32,10 @@ export async function studentsHub(ctx: Ctx) {
       M.ParentLink.find({}).select("studentId parentId").lean(),
       M.Parent.find({}).select("name phone").lean(),
       M.Course.find({}).select("title").lean(),
+      // عشان «أنهِ كل الجلسات» محتاج معرّف المستخدم مش معرّف الطالب
+      M.User.find({ studentId: { $ne: null } }).select("studentId").lean(),
     ]) as any[];
+    const userIdOf = new Map(users.map((u: any) => [String(u.studentId), String(u._id)]));
     const parentById = new Map(parents.map((p) => [String(p._id), p]));
 
     let rows = students.map((s) => {
@@ -43,7 +46,8 @@ export async function studentsHub(ctx: Ctx) {
       const pl = links.find((l) => String(l.studentId) === String(s._id));
       const par: any = pl ? parentById.get(String(pl.parentId)) : null;
       return {
-        id: String(s._id), name: s.name || "—", phone: s.phone || "", email: s.email || "",
+        id: String(s._id), userId: userIdOf.get(String(s._id)) || null,
+        name: s.name || "—", phone: s.phone || "", email: s.email || "",
         grade: s.grade || "", status: s.status || "active",
         cohortIds: (s.cohortIds || []).map(String),
         joinedAt: s.joinedAt || null, lastSeenAt: s.lastSeenAt || null,
