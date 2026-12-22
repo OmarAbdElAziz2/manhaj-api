@@ -135,16 +135,22 @@ export async function watch(ctx: Ctx) {
         const lesson: any = course ? (course.lessons as any).id(lessonId) : null;
         if (course && lesson) {
           const unit: any = lesson.unitId ? (course.units as any).id(lesson.unitId) : null;
-          const enr: any = await M.Enrollment.findOne({ studentId: user.studentId, courseId: course._id });
+          const enr: any = await M.Enrollment.findOne({ studentId: user.studentId, courseId: course._id }).lean();
           if (enr) {
-            if (!Array.isArray(enr.completedLessons)) enr.completedLessons = [];
-            if (!enr.completedLessons.some((x: any) => String(x) === String(lessonId))) enr.completedLessons.push(lessonId);
+            // $addToSet مباشرة على القاعدة: مفيش فاليديشن على المستند، ومفيش تكرار
+            await M.Enrollment.updateOne(
+              { _id: enr._id },
+              { $addToSet: { completedLessons: lessonId } }
+            );
+            const fresh: any = await M.Enrollment.findById(enr._id).lean();
+            const done: string[] = (fresh?.completedLessons || []).map((x: any) => String(x));
             const unitLessons = lesson.unitId
               ? (course.lessons as any).filter((l: any) => String(l.unitId) === String(lesson.unitId))
               : [lesson];
-            const doneInUnit = unitLessons.filter((l: any) => enr.completedLessons.some((x: any) => String(x) === String(l._id))).length;
-            enr.progressPct = Math.round((enr.completedLessons.length / Math.max(1, (course.lessons || []).length)) * 100);
-            await enr.save();
+            const doneInUnit = unitLessons.filter((l: any) => done.some((x: any) => String(x) === String(l._id))).length;
+            enr.completedLessons = done;
+            enr.progressPct = Math.round((done.length / Math.max(1, (course.lessons || []).length)) * 100);
+            await M.Enrollment.updateOne({ _id: enr._id }, { $set: { progressPct: enr.progressPct } });
             let issued = 0;
             if (enr.progressPct >= 100) {
               const { autoIssueForCourse } = await import("./certificates");
@@ -155,7 +161,7 @@ export async function watch(ctx: Ctx) {
         }
       } catch (e) {
         // المشاهدة اتسجلت فوق؛ التقدم مايتكسرش عشان خطأ في الحساب
-        return ok({ recorded: true, progressError: true });
+        return ok({ recorded: true, progressError: String((e as any)?.message || e).slice(0, 180) });
       }
     }
     return ok({ recorded: true });
