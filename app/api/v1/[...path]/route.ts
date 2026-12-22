@@ -226,7 +226,10 @@ async function handle(req: Request, method: string) {
     if (a === "payments" && b === "intent") return await paymentIntent(ctx);
     if (a === "payments" && b === "confirm") return await confirmPayment(ctx);
     if (a === "vouchers" && b === "redeem") return await redeemVoucher(ctx);
-    if (a === "parents" && b === "invite") return await parentInvite(ctx);
+    if (a === "parents" && b === "invite") {
+      if (method !== "GET" && method !== "POST") return err("METHOD_NOT_ALLOWED", 405);
+      return await parentInvite(ctx);
+    }
     if (a === "parents" && b === "dashboard") return await parentDashboard(ctx);
     if (a === "parents" && b === "weekly") return await parentWeekly(ctx);
     if (a === "parents" && b === "note") return await parentNote(ctx);

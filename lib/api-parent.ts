@@ -16,14 +16,29 @@ export async function parentInvite(ctx: Ctx) {
     if (!needRole(ctx, "student")) return err("FORBIDDEN", 403);
     const sid = await myStudentId(ctx);
     if (!sid) return err("STUDENT_PROFILE_MISSING", 409);
-    let link: any = await M.ParentLink.findOne({ studentId: sid, parentId: null });
-    if (!link) link = await M.ParentLink.create({ studentId: sid, code: code6() });
+    const links: any[] = await M.ParentLink.find({ studentId: sid }).lean() as any[];
+    // الربط بيتحسب من الروابط الحقيقية — مش من علم مخزّن
+    const linked = links.filter((l) => !!l.parentId);
+    const pending = links.find((l) => !l.parentId);
     const tenant: any = await M.Tenant.findById(ctx.user!.tenantId).lean();
+    // POST = كود جديد صريح (ولي أمر تاني، أم وأب مثلًا). الكود القديم مابيتكررش.
+    if (ctx.method === "POST") {
+      const fresh: any = await M.ParentLink.create({ studentId: sid, code: code6() });
+      return ok({
+        code: fresh.code,
+        linked: linked.length > 0,
+        linkedCount: linked.length,
+        slug: tenant?.slug,
+        link: `/s/?t=${tenant?.slug}&parent=${fresh.code}`,
+      });
+    }
     return ok({
-      code: link.code,
-      linked: !!link.parentId,
+      code: pending ? pending.code : null,
+      linked: linked.length > 0,
+      linkedCount: linked.length,
+      pending: !!pending,
       slug: tenant?.slug,
-      link: `/s/?t=${tenant?.slug}&parent=${link.code}`,
+      link: pending ? `/s/?t=${tenant?.slug}&parent=${pending.code}` : null,
     });
   });
 }

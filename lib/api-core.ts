@@ -151,6 +151,8 @@ export async function authAction(action: string, ctx: Ctx) {
     if (role === "parent") {
       const link = await runAs({ tenantId: tid, userId: "signup", role: "platform_admin" }, () => M.ParentLink.findOne({ code }));
       if (!link) return err("INVALID_PARENT_CODE", 403);
+      // الكود لمرة واحدة: أول ربط بيستهلكه، وأي محاولة تانية ترفض
+      if ((link as any).parentId) return err("PARENT_CODE_USED", 403, { hint: "الكود ده مستخدم بالفعل — اطلب من الطالب كود جديد." });
       const parent = await runAs({ tenantId: tid, userId: "signup", role: "platform_admin" }, () =>
         M.Parent.create({ tenantId: tid, name, phone, email }));
       await runAs({ tenantId: tid, userId: "signup", role: "platform_admin" }, () => M.ParentLink.updateOne({ _id: link._id }, { parentId: parent._id }));
