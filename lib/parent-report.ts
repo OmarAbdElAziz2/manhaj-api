@@ -179,20 +179,28 @@ export async function parentProactiveReport(ctx: Ctx) {
 
       // المقارنة بأدائه هو (مش بالطلاب التانيين)
       const comparison = [
-        { label: "الدروس المكتملة", now: lessonsThisWeek, before: lessonsPrevWeek, change: pctChange(lessonsThisWeek, lessonsPrevWeek) },
-        { label: "الواجبات المسلّمة", now: hwThisWeek.length, before: hwPrevWeek.length, change: pctChange(hwThisWeek.length, hwPrevWeek.length) },
-        { label: "متوسط الامتحانات", now: avg(exThisWeek), before: avg(exPrevWeek), change: pctChange(avg(exThisWeek), avg(exPrevWeek)) },
-        { label: "متوسط الدرجات (٣٠ يوم)", now: avg(gradesMonth.map((g: any) => ({ score: g.score, maxScore: g.max }))), before: avg(gradesBefore.map((g: any) => ({ score: g.score, maxScore: g.max }))), change: pctChange(avg(gradesMonth.map((g: any) => ({ score: g.score, maxScore: g.max }))), avg(gradesBefore.map((g: any) => ({ score: g.score, maxScore: g.max })))) },
+        { label: "الدروس المكتملة", labelEn: "Lessons completed", now: lessonsThisWeek, before: lessonsPrevWeek, change: pctChange(lessonsThisWeek, lessonsPrevWeek) },
+        { label: "الواجبات المسلّمة", labelEn: "Homework handed in", now: hwThisWeek.length, before: hwPrevWeek.length, change: pctChange(hwThisWeek.length, hwPrevWeek.length) },
+        { label: "متوسط الامتحانات", labelEn: "Exam average", now: avg(exThisWeek), before: avg(exPrevWeek), change: pctChange(avg(exThisWeek), avg(exPrevWeek)) },
+        { label: "متوسط الدرجات (٣٠ يوم)", labelEn: "Average mark (30 days)", now: avg(gradesMonth.map((g: any) => ({ score: g.score, maxScore: g.max }))), before: avg(gradesBefore.map((g: any) => ({ score: g.score, maxScore: g.max }))), change: pctChange(avg(gradesMonth.map((g: any) => ({ score: g.score, maxScore: g.max }))), avg(gradesBefore.map((g: any) => ({ score: g.score, maxScore: g.max })))) },
       ].filter((c) => c.now != null || c.before != null);
 
       // توصيات عملية لولي الأمر
       const recommendations: string[] = [];
-      if (overdue.length) recommendations.push(`تابع ${overdue.length} واجب متأخر مع ابنك النهاردة (${overdue.slice(0, 2).map((a: any) => a.title).join(" • ")}).`);
-      if (lessonsThisWeek === 0) recommendations.push("مفيش دروس اتكملت الأسبوع ده — اتفق معاه على وقت ثابت للمذاكرة.");
-      if (inactiveDays != null && inactiveDays >= 4) recommendations.push(`بقاله ${inactiveDays} يوم مش نشط على المنصة — اسأله لو محتاج مساعدة في حاجة.`);
-      if (needReview.length) recommendations.push(`راجع معاه الموضوعات دي: ${needReview.slice(0, 3).join(" • ")}.`);
-      if (avg(exThisWeek) != null && avg(exThisWeek)! < 60) recommendations.push("نتايج الامتحانات ضعيفة — اتفق مع المدرس على مراجعة إضافية.");
-      if (!recommendations.length) recommendations.push("كل حاجة ماشية كويس — شجّعه يكمل بنفس الالتزام.");
+      const recommendationsEn: string[] = [];
+      const rec = (ar: string, en: string) => { recommendations.push(ar); recommendationsEn.push(en); };
+      if (overdue.length) rec(
+        `تابع ${overdue.length} واجب متأخر مع ابنك النهاردة (${overdue.slice(0, 2).map((a: any) => a.title).join(" • ")}).`,
+        `Sit with your child on ${overdue.length} overdue homework today (${overdue.slice(0, 2).map((a: any) => a.title).join(" • ")}).`);
+      if (lessonsThisWeek === 0) rec("مفيش دروس اتكملت الأسبوع ده — اتفق معاه على وقت ثابت للمذاكرة.", "No lessons were finished this week — agree a fixed study time with them.");
+      if (inactiveDays != null && inactiveDays >= 4) rec(
+        `بقاله ${inactiveDays} يوم مش نشط على المنصة — اسأله لو محتاج مساعدة في حاجة.`,
+        `They have been inactive on the platform for ${inactiveDays} days — ask whether they need help with anything.`);
+      if (needReview.length) rec(
+        `راجع معاه الموضوعات دي: ${needReview.slice(0, 3).join(" • ")}.`,
+        `Review these topics with them: ${needReview.slice(0, 3).join(" • ")}.`);
+      if (avg(exThisWeek) != null && avg(exThisWeek)! < 60) rec("نتايج الامتحانات ضعيفة — اتفق مع المدرس على مراجعة إضافية.", "The exam results are weak — agree an extra revision session with the teacher.");
+      if (!recommendations.length) rec("كل حاجة ماشية كويس — شجّعه يكمل بنفس الالتزام.", "Everything is going well — encourage them to keep it up.");
 
       // خطة الأسبوع الجاي
       const upcomingExams = exams
@@ -235,6 +243,7 @@ export async function parentProactiveReport(ctx: Ctx) {
         mastery: { mastered: mastered.slice(0, 6), needReview: needReview.slice(0, 6), skillsMeasured: mastery.length },
         comparison,
         recommendations,
+        recommendationsEn,
         nextWeek: { upcomingExams, upcomingAssignments, nextLessons, teacherNotes },
       };
     });

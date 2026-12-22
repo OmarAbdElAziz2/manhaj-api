@@ -138,16 +138,32 @@ export async function parentDashboard(ctx: Ctx) {
     const alerts: any[] = [];
     children.forEach((c) => {
       if (c.avg !== null && c.avgWeek !== null && c.avgWeek + 10 < c.avg) {
-        alerts.push({ kind: "grades", childId: c._id, text: `درجات ${c.name} نزلت من ${c.avg}٪ إلى ${c.avgWeek}٪ الأسبوع ده.` });
+        alerts.push({
+          kind: "grades", childId: c._id,
+          text: `درجات ${c.name} نزلت من ${c.avg}٪ إلى ${c.avgWeek}٪ الأسبوع ده.`,
+          textEn: `${c.name}'s marks fell from ${c.avg}% to ${c.avgWeek}% this week.`,
+        });
       }
       if (c.homeworkPending > 0) {
-        alerts.push({ kind: "homework", childId: c._id, text: `${c.name} عنده ${c.homeworkPending} واجب مستني التصحيح.` });
+        alerts.push({
+          kind: "homework", childId: c._id,
+          text: `${c.name} عنده ${c.homeworkPending} واجب مستني التصحيح.`,
+          textEn: `${c.name} has ${c.homeworkPending} homework waiting to be marked.`,
+        });
       }
       if (c.money.open > 0) {
-        alerts.push({ kind: "money", childId: c._id, text: `فيه ${c.money.open} فاتورة غير مدفوعة لـ ${c.name}.` });
+        alerts.push({
+          kind: "money", childId: c._id,
+          text: `فيه ${c.money.open} فاتورة غير مدفوعة لـ ${c.name}.`,
+          textEn: `${c.money.open} unpaid invoice${c.money.open === 1 ? "" : "s"} for ${c.name}.`,
+        });
       }
       if (c.progressAvg > 0 && c.progressAvg < 25 && c.courses.length) {
-        alerts.push({ kind: "progress", childId: c._id, text: `${c.name} لسه مكملش ربع أي كورس (${c.progressAvg}٪).` });
+        alerts.push({
+          kind: "progress", childId: c._id,
+          text: `${c.name} لسه مكملش ربع أي كورس (${c.progressAvg}٪).`,
+          textEn: `${c.name} has not yet finished a quarter of any course (${c.progressAvg}%).`,
+        });
       }
     });
 

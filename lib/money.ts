@@ -48,6 +48,7 @@ export async function wallet(ctx: Ctx) {
       payouts: payouts.map((p) => ({ ...p, amountEgp: toEgp(p.amount) })),
       transferConnected: false,
       note: "تحويل الأموال غير موصول. المطلوب للربط: حساب مقدم دفع + وجهة بنكية أو محفظة + تحقق هوية (KYC).",
+      noteEn: "Money transfers are not connected. Connecting needs a payment-provider account, a bank or wallet destination, and identity verification (KYC).",
     });
   });
 }
