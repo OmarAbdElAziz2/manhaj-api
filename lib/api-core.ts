@@ -703,7 +703,11 @@ export async function meOverview(ctx: Ctx) {
     grab(listInvoices),
     grab(listExams),
   ]);
+  const me: any = await M.User.findById(ctx.user!.userId).select("studentId role name").lean();
   return ok({
+    studentId: me?.studentId ? String(me.studentId) : null,
+    role: me?.role || ctx.user!.role,
+    name: me?.name || "",
     profile: profile?.profile || profile || {},
     courses: courses?.courses || [],
     enrollments: courses?.enrollments || [],
