@@ -60,7 +60,7 @@ const BUNDLE_ALLOWED = new Set([
   "cohorts", "attendance", "decks", "invoices", "exams", "assignments", "contests", "access-codes",
   "parents", "directory", "behavior-points", "features", "subscription", "tenant", "wallet", "profile",
   "certificates", "certificate-templates", "groups", "grades", "me/overview",
-  "coupons", "parent-records", "questions", "tutor", "payouts", "refunds",
+  "coupons", "parent-records", "questions", "tutor", "payouts", "refunds", "plans",
 ]);
 
 async function bundleRead(req: Request, paths: string[]) {
