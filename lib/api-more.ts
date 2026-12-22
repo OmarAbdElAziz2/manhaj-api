@@ -17,6 +17,19 @@ export async function createExam(ctx: Ctx) {
     if (!needRole(ctx, "teacher")) return err("FORBIDDEN", 403);
     const { courseId, scope, scopeId, title, questions, durationMin } = ctx.body;
     if (!["lesson", "unit", "chapter"].includes(scope)) return err("INVALID_SCOPE");
+    const cleanTitle = String(title || "").trim();
+    if (!cleanTitle) return err("TITLE_REQUIRED", 400, { fields: { title: "اكتب عنوان الامتحان." }, hint: "عنوان الامتحان مطلوب." });
+    if (cleanTitle.length > 150) return err("INVALID_INPUT", 400, { fields: { title: "العنوان أطول من ١٥٠ حرف." }, hint: "عنوان الامتحان طويل أوي." });
+    const dur = durationMin === undefined || durationMin === null || durationMin === "" ? 20 : Number(durationMin);
+    if (!Number.isFinite(dur) || dur < 1 || dur > 600) return err("INVALID_INPUT", 400, { fields: { durationMin: "المدة بين دقيقة و٦٠٠ دقيقة." }, hint: "مدة الامتحان مش منطقية." });
+    const qsIn = Array.isArray(questions) ? questions : [];
+    for (const q of qsIn) {
+      const pts = Number(q?.points ?? 1);
+      if (!Number.isFinite(pts) || pts < 0 || pts > 100) return err("INVALID_INPUT", 400, { fields: { questions: "درجة كل سؤال لازم تكون بين ٠ و١٠٠." }, hint: "فيه سؤال بدرجة غير صحيحة." });
+      if (q?.type === "mcq" && (!Array.isArray(q?.choices) || q.choices.length < 2)) return err("INVALID_INPUT", 400, { fields: { questions: "سؤال الاختيار لازم يكون له اختيارين على الأقل." }, hint: "سؤال اختيار من متعدد ناقص اختيارات." });
+      const ans = Number(q?.answer ?? 0);
+      if (q?.type === "mcq" && (!Number.isInteger(ans) || ans < 0 || ans >= (q.choices || []).length)) return err("INVALID_INPUT", 400, { fields: { questions: "الإجابة الصحيحة لازم تكون واحدة من الاختيارات." }, hint: "الإجابة الصحيحة مش ضمن الاختيارات." });
+    }
     const course = await M.Course.findById(courseId);
     if (!course) return err("COURSE_NOT_FOUND", 404);
     const valid =
@@ -29,7 +42,7 @@ export async function createExam(ctx: Ctx) {
       createdAt: { $gte: new Date(Date.now() - 60000) },
     }).lean();
     if (dupE) return err("EXAM_DUPLICATE", 409, { hint: "الامتحان ده اتعمل بالفعل — استنى لحظة أو عدّل العنوان.", examId: String(dupE._id) });
-    const exam = await M.Exam.create({ courseId, scope, scopeId, title, questions: questions ?? [], durationMin: durationMin ?? 20, shuffle: !!ctx.body.shuffle, tabSwitchBlock: ctx.body.tabSwitchBlock !== false });
+    const exam = await M.Exam.create({ courseId, scope, scopeId, title: cleanTitle, questions: qsIn, durationMin: dur, shuffle: !!ctx.body.shuffle, tabSwitchBlock: ctx.body.tabSwitchBlock !== false });
     await recordVersion(ctx, {
       entityType: "exam", entityId: exam._id, courseId,
       before: null,

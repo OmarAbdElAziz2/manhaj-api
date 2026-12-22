@@ -92,7 +92,12 @@ export async function createMeeting(ctx: Ctx) {
     if (!title) return err("TITLE_REQUIRED", 400);
     const audience = ["all", "course", "students"].includes(b.audience) ? b.audience : "course";
     if (audience === "course" && !isId(b.courseId)) return err("COURSE_REQUIRED", 400);
-    const startsAt = b.startsAt ? new Date(b.startsAt) : new Date();
+    let startsAt = new Date();
+    if (b.startsAt) {
+      const d = new Date(b.startsAt);
+      if (Number.isNaN(d.getTime())) return err("INVALID_INPUT", 400, { fields: { startsAt: "وقت الحصة مش صحيح." }, hint: "وقت الحصة مش تاريخ صحيح." });
+      startsAt = d;
+    }
     // منع الدبل سبميت: نفس المدرس + نفس الوقت (+/- دقيقة) + نفس العنوان = حصة واحدة بس
     const dup: any = await (M.Meeting as any).findOne({
       title,
