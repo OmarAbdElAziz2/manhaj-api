@@ -3,6 +3,7 @@ import { M } from "./models";
 import { inTenant, ok, err, needRole, isId, requireUser, type Ctx } from "./api-core";
 import { connect } from "./db";
 import { runAs } from "./tenant";
+import { ensurePlans } from "./features";
 import { getProvider } from "./payments";
 import type { ProviderConfig, IntentKind } from "./payments";
 import { encryptSecret, decryptSecret, mask } from "./payment-crypto";
@@ -23,7 +24,10 @@ async function asUser(ctx: Ctx) {
 }
 
 async function loadSettings() {
-  const doc: any = await (M.PlatformSettings as any).findOne({ key: settingsKey }).lean();
+  // إعدادات الدفع على مستوى المنصة: لازم تتقرا في سياق المنصة مش سياق أكاديمية،
+  // وإلا عزل الـtenant بيرجّع «مفيش إعدادات» ويرجع mock حتى في وضع live
+  const doc: any = await runAs({ tenantId: null, userId: "system", role: "platform_admin" } as any,
+    () => (M.PlatformSettings as any).findOne({ key: settingsKey }).lean());
   return doc || { provider: "mock", mode: "test", integrationIds: {} };
 }
 
@@ -49,7 +53,7 @@ async function getPaymentSettingsInner(ctx: Ctx) {
   const doc = await loadSettings();
   const cfg = providerConfig(doc);
   const provider = getProvider(doc.provider);
-  const configured = provider.isConfigured(cfg);
+  const configured = provider.isConfigured(cfg) && !!cfg.apiKey && !!cfg.hmacSecret;
   return ok({
     settings: {
       provider: doc.provider || "mock",
@@ -86,11 +90,20 @@ async function updatePaymentSettingsInner(ctx: Ctx) {
     if (!["test", "live"].includes(String(b.mode))) return err("MODE_INVALID", 400);
     patch.mode = String(b.mode);
   }
-  if (b.iframeId !== undefined) patch.iframeId = String(b.iframeId || "").trim();
+  if (b.iframeId !== undefined) {
+    const v = String(b.iframeId || "").trim();
+    if (v && !/^\d+$/.test(v)) return err("IFRAME_ID_INVALID", 400, { hint: "iframe ID لازم يكون أرقام بس." });
+    patch.iframeId = v;
+  }
   if (b.integrationIds !== undefined) {
     const src = b.integrationIds && typeof b.integrationIds === "object" ? b.integrationIds : {};
     const clean: Record<string, string> = {};
-    for (const [k, v] of Object.entries(src)) if (v) clean[String(k)] = String(v).trim();
+    for (const [k, v] of Object.entries(src)) {
+      if (!v) continue;
+      const val = String(v).trim();
+      if (!/^\d+$/.test(val)) return err("INTEGRATION_ID_INVALID", 400, { hint: `Integration ID بتاع «${k}» لازم يكون أرقام بس.` });
+      clean[String(k)] = val;
+    }
     patch.integrationIds = clean;
   }
   // المفاتيح: بتتشفّر قبل التخزين، والقيمة الفاضية معناها "سيب اللي موجود"
@@ -133,6 +146,8 @@ async function couponDiscount(tenantId: any, code: string, amountPiastres: numbe
 export async function createIntent(ctx: Ctx) {
   return inTenant(ctx, async () => {
     const u = ctx.user!;
+    // مفيش نية دفع من غير أكاديمية: بيمنع نوايا يتيمة (tenantId = null) بعدين تفشل عند التفعيل
+    if (!u.tenantId) return err("TENANT_REQUIRED", 400, { hint: "سجّل دخولك من حساب الأكاديمية الأول." });
     const b = ctx.body || {};
     const kind = (["course", "course_monthly", "plan", "tool", "wallet_topup", "installment"].includes(b.kind) ? b.kind : "course") as IntentKind;
 
@@ -145,6 +160,8 @@ export async function createIntent(ctx: Ctx) {
     let amountPiastres = 0;
     let description = String(b.description || KIND_LABEL[kind] || "دفعة");
     let refId: any = null;
+    let planCycle: "monthly" | "yearly" = "monthly";
+    let planSlug = "";
     let studentId: any = null;
 
     if (kind === "course" || kind === "course_monthly") {
@@ -161,11 +178,17 @@ export async function createIntent(ctx: Ctx) {
         studentId = me?.studentId || null;
       }
     } else if (kind === "plan") {
-      const plan: any = (PLANS as any[]).find((p) => p.id === String(b.planId || ""));
+      const admin = { tenantId: null, userId: "system", role: "platform_admin" as const };
+      const slug = String(b.planId || b.plan || "free").trim();
+      const plan: any = await runAs(admin, () => (M.Plan as any).findOne({ slug }).lean());
       if (!plan) return err("PLAN_NOT_FOUND", 404);
-      amountPiastres = toPiastres(Number(plan.price) || 0);
-      description = `اشتراك ${plan.name}`;
-      refId = b.planId;
+      const cycle = String(b.cycle || "monthly") === "yearly" ? "yearly" : "monthly";
+      const price = cycle === "yearly" ? (plan.priceYearly ?? 0) : (plan.priceMonthly ?? plan.price ?? 0);
+      amountPiastres = toPiastres(Number(price) || 0);
+      description = `اشتراك ${plan.name} — ${cycle === "yearly" ? "سنوي" : "شهري"}`;
+      refId = plan._id;
+      planSlug = slug;
+      planCycle = cycle;
     } else if (kind === "wallet_topup" || kind === "installment" || kind === "tool") {
       amountPiastres = toPiastres(Number(b.amount) || 0);
       if (amountPiastres <= 0) return err("AMOUNT_INVALID", 400);
@@ -187,8 +210,14 @@ export async function createIntent(ctx: Ctx) {
 
     const doc = await loadSettings();
     const cfg = providerConfig(doc);
+    // الوضع الحقيقي مايعديش على mock أبدًا: لازم مزوّد حقيقي بمفاتيح كاملة
+    if (cfg.mode === "live" && (doc.provider || "mock") === "mock") {
+      return err("PROVIDER_NOT_CONFIGURED", 400, { hint: "الوضع live محتاج مزوّد حقيقي (Paymob) بمفاتيحه — الوضع التجريبي هو اللي بيستخدم mock." });
+    }
     const provider = getProvider(doc.provider);
-    if (!provider.isConfigured(cfg)) return err("PROVIDER_NOT_CONFIGURED", 400);
+    if (!provider.isConfigured(cfg)) {
+      return err("PROVIDER_NOT_CONFIGURED", 400, { hint: "مفاتيح المزوّد ناقصة — كمّلها من إعدادات الدفع." });
+    }
 
     const intent: any = await (M.PaymentIntent as any).create({
       tenantId: u.tenantId, kind, refId, studentId,
@@ -196,7 +225,7 @@ export async function createIntent(ctx: Ctx) {
       status: "pending", provider: provider.id,
       idempotencyKey: idem, description,
       couponCode, discountPiastres: discount,
-      metadata: b.metadata || {},
+      metadata: { ...(b.metadata || {}), ...(kind === "plan" ? { cycle: planCycle, planSlug } : {}) },
     });
 
     try {
@@ -241,9 +270,17 @@ async function fulfill(intent: any) {
       });
     }
   } else if (kind === "plan") {
-    const plan = String(intent.refId || "free");
-    const days = (PLANS as any[]).find((p) => p.id === plan)?.days || 30;
-    const ends = new Date(Date.now() + days * 864e5);
+    const plan = String((intent.metadata || {}).planSlug || "free");
+    const cycle = String((intent.metadata || {}).cycle || "monthly") === "yearly" ? "yearly" : "monthly";
+    const admin = { tenantId: null, userId: "system", role: "platform_admin" as const };
+    const planDoc: any = await runAs(admin, () => (M.Plan as any).findOne({ slug: plan }).lean());
+    const days = cycle === "yearly" ? 365 : Number(planDoc?.days || 30);
+    // التجديد بيمد من آخر تاريخ لو لسه ساري، مش بيصفّره
+    const cur: any = await runAs(admin, () => (M.Tenant as any).findById(intent.tenantId).lean());
+    const base = cur?.subscriptionEndsAt && new Date(cur.subscriptionEndsAt).getTime() > Date.now()
+      ? new Date(cur.subscriptionEndsAt).getTime()
+      : Date.now();
+    const ends = new Date(base + days * 864e5);
     await (M.Tenant as any).findByIdAndUpdate(intent.tenantId, {
       $set: { plan, status: "active", subscriptionEndsAt: ends, subscribedAt: new Date() },
     });
@@ -252,8 +289,9 @@ async function fulfill(intent: any) {
       tenantId: intent.tenantId, type: "topup", amount: intent.amountPiastres,
       refKind: "intent", refId: intent._id, note: "شحن محفظة",
     });
-  } else if (kind === "tool" && intent.refId) {
+  } else if (kind === "tool") {
     await (M.ToolPurchase as any).create({
+      tenantId: intent.tenantId,
       toolId: String((intent.metadata || {}).toolId || ""), userId: (intent.metadata || {}).userId || null,
       price: toEgp(intent.amountPiastres), days: Number((intent.metadata || {}).days) || 30,
       status: "active", startsAt: new Date(), expiresAt: new Date(Date.now() + 30 * 864e5),
@@ -359,7 +397,35 @@ async function mockSettleInner(ctx: Ctx, providerRef: string) {
   const out = await paymentWebhook(fakeCtx, "mock");
   const payload = await out.json().catch(() => ({}));
   const after: any = await (M.PaymentIntent as any).findOne({ providerRef }).lean();
-  return ok({ intent: after, status: after?.status || payload?.status || null, webhook: payload });
+  return ok({
+    intent: after,
+    status: after?.status || payload?.status || null,
+    duplicated: !!payload?.duplicated,
+    webhook: payload,
+  });
+}
+
+/** قراءة نية واحدة — لصاحبها أو للمدرس/السوبر أدمن */
+export async function getIntent(ctx: Ctx, id: string) {
+  return inTenant(ctx, async () => {
+    if (!isId(id)) return err("INTENT_NOT_FOUND", 404);
+    const intent: any = await (M.PaymentIntent as any).findById(id).lean();
+    if (!intent) return err("INTENT_NOT_FOUND", 404);
+    const u = ctx.user!;
+    let allowed = u.role === "teacher" || u.role === "platform_admin";
+    if (!allowed && intent.studentId) {
+      const me: any = await (M.User as any).findById(u.userId).lean();
+      allowed = String(me?.studentId || "") === String(intent.studentId);
+    }
+    if (!allowed) return err("FORBIDDEN", 403);
+    return ok({
+      intent: {
+        ...intent,
+        amount: toEgp(intent.amountPiastres || 0),
+        discount: toEgp(intent.discountPiastres || 0),
+      },
+    });
+  });
 }
 
 export async function listIntents(ctx: Ctx) {
@@ -420,11 +486,16 @@ export async function refundIntent(ctx: Ctx, id: string) {
       intent.status = "refunded";
       intent.refundedPiastres = (intent.refundedPiastres || 0) + amountPiastres;
       await intent.save();
+      // الفاتورة لازم تعكس الحقيقة: مسترجعة مش مدفوعة
+      await (M.Invoice as any).updateOne(
+        { intentId: intent._id },
+        { $set: { status: "refunded", refundedAt: new Date(), refundedAmount: toEgp(amountPiastres) } }
+      );
       // سحب الصلاحية
       if ((intent.kind === "course" || intent.kind === "course_monthly") && intent.studentId && intent.refId) {
         await (M.Enrollment as any).updateOne(
           { studentId: intent.studentId, courseId: intent.refId },
-          { $set: { paid: false, refundedAt: new Date() } }
+          { $set: { paid: false, paidTotal: 0, refundedAt: new Date() } }
         );
       }
       if (intent.kind === "wallet_topup") {

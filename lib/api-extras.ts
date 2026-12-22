@@ -34,6 +34,11 @@ export async function createAssignment(ctx: Ctx) {
       ? course.lessons.some((l: any) => String(l._id) === String(scopeId))
       : course.units.some((x: any) => String(x._id) === String(scopeId));
     if (!valid) return err("SCOPE_NOT_IN_COURSE", 409);
+    const dupA: any = await (M.Assignment as any).findOne({
+      courseId, scope, scopeId, title: String(title || "").trim(),
+      createdAt: { $gte: new Date(Date.now() - 60000) },
+    }).lean();
+    if (dupA) return err("ASSIGNMENT_DUPLICATE", 409, { hint: "الواجب ده اتضاف بالفعل — استنى لحظة أو عدّل العنوان.", assignmentId: String(dupA._id) });
     const a = await M.Assignment.create({ courseId, scope, scopeId, title, instructions, dueAt: dueAt ? new Date(dueAt) : null, maxMark: maxMark ?? 10 });
     return ok({ assignment: a }, 201);
   });

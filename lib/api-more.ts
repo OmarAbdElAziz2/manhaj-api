@@ -23,6 +23,11 @@ export async function createExam(ctx: Ctx) {
       scope === "unit" ? course.units.some((u: any) => String(u._id) === String(scopeId)) :
       course.chapters.some((ch: any) => String(ch._id) === String(scopeId));
     if (!valid) return err("SCOPE_NOT_IN_COURSE", 409);
+    const dupE: any = await (M.Exam as any).findOne({
+      courseId, scope, scopeId, title: String(title || "").trim(),
+      createdAt: { $gte: new Date(Date.now() - 60000) },
+    }).lean();
+    if (dupE) return err("EXAM_DUPLICATE", 409, { hint: "الامتحان ده اتعمل بالفعل — استنى لحظة أو عدّل العنوان.", examId: String(dupE._id) });
     const exam = await M.Exam.create({ courseId, scope, scopeId, title, questions: questions ?? [], durationMin: durationMin ?? 20, shuffle: !!ctx.body.shuffle, tabSwitchBlock: ctx.body.tabSwitchBlock !== false });
     return ok({ exam }, 201);
   });

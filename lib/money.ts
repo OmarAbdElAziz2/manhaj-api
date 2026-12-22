@@ -1,3 +1,4 @@
+import { createIntent } from "./api-payments";
 import { M } from "./models";
 import { inTenant, ok, err, needRole, type Ctx } from "./api-core";
 import { runAs } from "./tenant";
@@ -188,5 +189,20 @@ export async function platformMoney(ctx: Ctx) {
       ledgerFixed: fixed,
       source: "مدفوعات معلّمة «مدفوعة» − عمولة الباقة − التحويلات المنفذة",
     });
+  });
+}
+
+/** شحن المحفظة: نية دفع بنوع wallet_topup — الرصيد بيزيد بعد تأكيد الدفع */
+export async function walletTopup(ctx: Ctx) {
+  return inTenant(ctx, async () => {
+    if (!needRole(ctx, "teacher")) return err("FORBIDDEN", 403);
+    const amount = Number(ctx.body?.amount || 0);
+    if (!Number.isFinite(amount) || amount < 50) return err("AMOUNT_INVALID", 400, { hint: "أقل مبلغ للشحن ٥٠ جنيه." });
+    const key = String(ctx.body?.idempotencyKey || `topup:${ctx.user!.userId}:${Date.now()}`);
+    const intentCtx: any = { ...ctx, body: { kind: "wallet_topup", amount, idempotencyKey: key, description: "شحن المحفظة" } };
+    const res = await createIntent(intentCtx);
+    const payload: any = await res.json().catch(() => ({}));
+    if (!payload?.ok) return res;
+    return ok({ intent: payload.intent, checkoutUrl: payload.checkoutUrl || null }, 201);
   });
 }

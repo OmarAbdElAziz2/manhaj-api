@@ -2,6 +2,7 @@ import { M } from "./models";
 import { runAs, currentCtx, type TenantCtx } from "./tenant";
 import { hashPassword, verifyPassword, signSession, sessionFromCookies, setSessionCookie, clearSessionCookie, readSession } from "./auth";
 import { connect } from "./db";
+import { planLimitsFor, limitMessage } from "./features";
 
 export type Ctx = { body: any; params: string[]; query: URLSearchParams; user?: TenantCtx; tenantId?: string, method?: string };
 export const ok = (data: any, status = 200) => Response.json({ ok: true, ...data }, { status });
@@ -216,7 +217,16 @@ export async function listCourses(ctx: Ctx) {
     }
     if (u.role === "student" || u.role === "parent") {
       const sids = await myStudentIds(u);
-      const enr = sids.length ? await M.Enrollment.find({ studentId: { $in: sids } }).lean() : [];
+      const enrRaw: any[] = sids.length ? await M.Enrollment.find({ studentId: { $in: sids } }).lean() as any[] : [];
+      // استرجاع: لو فيه نية دفع مرتجعة للكورس ومفيش نية مدفوعة، الحالة refunded
+      const intents: any[] = sids.length
+        ? await (M.PaymentIntent as any).find({ studentId: { $in: sids } }).lean()
+        : [];
+      const enr = enrRaw.map((e) => {
+        const mine = intents.filter((i) => String(i.refId) === String(e.courseId));
+        const refunded = mine.some((i) => i.status === "refunded") && !mine.some((i) => i.status === "paid");
+        return { ...e, refunded: refunded || !!e.refundedAt };
+      });
       // كتالوج الأكاديمية المنشور + اشتراكات الطالب نفسه بس
       const items = await M.Course.find({ published: true }).lean();
       return ok({ courses: items, enrollments: enr });
@@ -228,11 +238,36 @@ export async function listCourses(ctx: Ctx) {
 export async function createCourse(ctx: Ctx) {
   return inTenant(ctx, async () => {
     if (!needRole(ctx, "teacher")) return err("FORBIDDEN", 403);
-    const tenant = await M.Tenant.findById(ctx.user!.tenantId);
+    const tenant: any = await M.Tenant.findById(ctx.user!.tenantId);
+    const info = await planLimitsFor(tenant);
     const count = await M.Course.countDocuments({});
-    if (tenant && count >= tenant.limits.courses) return err("PLAN_LIMIT_COURSES", 402, { limit: tenant.limits.courses });
+    if (info.courses > 0 && count >= info.courses) {
+      return err("PLAN_LIMIT_COURSES", 402, { limit: info.courses, used: count, plan: info.planSlug, hint: limitMessage("courses", info) });
+    }
     const c = await M.Course.create({ ...ctx.body, chapters: [], units: [], lessons: [] });
     return ok({ course: c }, 201);
+  });
+}
+
+export async function updateCourse(ctx: Ctx, id: string) {
+  return inTenant(ctx, async () => {
+    if (!needRole(ctx, "teacher")) return err("FORBIDDEN", 403);
+    if (!isId(id)) return err("COURSE_NOT_FOUND_OR_FOREIGN", 404);
+    const c: any = await M.Course.findById(id);
+    if (!c) return err("COURSE_NOT_FOUND_OR_FOREIGN", 404);
+    const b = ctx.body || {};
+    const nums = ["price", "monthlyPrice", "discountPercent", "cap"];
+    for (const k of nums) if (b[k] !== undefined) {
+      const v = Number(b[k]);
+      if (!Number.isFinite(v) || v < 0) return err("INVALID_INPUT", 400, { hint: "القيمة لازم تكون رقم موجب." });
+      (c as any)[k] = v;
+    }
+    const strs = ["title", "subtitle", "grade", "subject", "currency", "visibility", "dripMode", "description", "language"];
+    for (const k of strs) if (b[k] !== undefined) (c as any)[k] = String(b[k]);
+    if (b.published !== undefined) c.published = !!b.published;
+    if (b.certificate !== undefined) c.certificate = !!b.certificate;
+    await c.save();
+    return ok({ course: c });
   });
 }
 
@@ -361,6 +396,16 @@ export async function getTenant(ctx: Ctx) {
     const t = await M.Tenant.findById(ctx.user!.tenantId).lean() as any;
     if (!t) return ok({ tenant: null });
     const isTeacher = ctx.user!.role === "teacher" || ctx.user!.role === "platform_admin";
+    // الحدود بتتحسب من الباقة الحالية وقت الرد — مش أرقام قديمة متخزنة من وقت التسجيل
+    if (isTeacher) {
+      const info = await planLimitsFor(t);
+      t.limits = {
+        courses: info.courses || 0,
+        students: info.students || 0,
+        storageGb: Number(t.limits?.storageGb ?? 5),
+      };
+      t.planName = info.planName;
+    }
     const tenant = isTeacher ? t : {
       _id: t._id, name: t.name, slug: t.slug, kind: t.kind, theme: t.theme,
       site: t.site ?? null, brandColor: t.brandColor ?? null, accentColor: t.accentColor ?? null,
@@ -444,17 +489,33 @@ export async function enroll(ctx: Ctx) {
   });
 }
 
+
+/** الفاتورة بتعكس حالة الدفعة: لو النية اترجعت، الفاتورة مسترجعة */
+async function reflectRefunds(rows: any[]) {
+  const ids = rows.map((r) => r.intentId).filter(Boolean);
+  if (!ids.length) return rows;
+  const intents: any[] = await (M.PaymentIntent as any).find({ _id: { $in: ids } }).select({ status: 1, refundedPiastres: 1 }).lean();
+  const byId = new Map(intents.map((i) => [String(i._id), i]));
+  return rows.map((r) => {
+    const it: any = r.intentId ? byId.get(String(r.intentId)) : null;
+    if (it && it.status === "refunded") {
+      return { ...r, status: "refunded", refundedAmount: (it.refundedPiastres || 0) / 100 };
+    }
+    return r;
+  });
+}
+
 /** فواتير المستخدم: الطالب بيشوف فواتيره، المدرس بيشوف فواتير أكاديميته */
 export async function listInvoices(ctx: Ctx) {
   return inTenant(ctx, async () => {
     const u = ctx.user!;
     if (u.role === "teacher" || u.role === "platform_admin") {
       const list = await M.Invoice.find({}).sort({ createdAt: -1 }).limit(100).lean();
-      return ok({ invoices: list });
+      return ok({ invoices: await reflectRefunds(list) });
     }
     const sids = await myStudentIds(u);
     const list = sids.length ? await M.Invoice.find({ studentId: { $in: sids } }).sort({ createdAt: -1 }).lean() : [];
-    return ok({ invoices: list });
+    return ok({ invoices: await reflectRefunds(list) });
   });
 }
 
@@ -504,7 +565,9 @@ export async function getStudent(ctx: Ctx, id: string) {
         const c = courses.find((x) => String(x._id) === String(e.courseId));
         const parts = (e.installments ?? []) as any[];
         return {
-          courseId: String(e.courseId), title: c?.title ?? "", paid: e.paid === true || (e.paidTotal ?? 0) > 0,
+          courseId: String(e.courseId), title: c?.title ?? "",
+          paid: !e.refundedAt && (e.paid === true || (e.paidTotal ?? 0) > 0),
+          refundedAt: e.refundedAt ?? null,
           paidTotal: e.paidTotal ?? 0, totalPrice: e.totalPrice ?? c?.price ?? 0,
           progressPct: e.progressPct ?? 0, completedLessons: (e.completedLessons ?? []).length,
           installments: { parts: parts.length, paidParts: parts.filter((i) => i.status === "paid").length, nextAmount: parts.find((i) => i.status === "due")?.amount ?? 0 },
@@ -621,5 +684,26 @@ export async function cleanupTestData(ctx: Ctx) {
       out.payouts += (await (M.Payout as any).deleteMany({ status: { $in: ["pending", "requested"] } })).deletedCount;
     }
     return ok(out);
+  });
+}
+
+/** كل بيانات صفحة «حسابي» في طلب واحد — بدل ٤ طلبات متوازية */
+export async function meOverview(ctx: Ctx) {
+  const grab = async (fn: (c: Ctx) => Promise<Response>) => {
+    try { const r = await fn(ctx); return await r.json().catch(() => ({})); } catch { return {}; }
+  };
+  const [profile, courses, invoices, exams] = await Promise.all([
+    grab(getMyProfile),
+    grab(listCourses),
+    grab(listInvoices),
+    grab(listExams),
+  ]);
+  return ok({
+    profile: profile?.profile || profile || {},
+    courses: courses?.courses || [],
+    enrollments: courses?.enrollments || [],
+    invoices: invoices?.invoices || [],
+    exams: exams?.exams || [],
+    attempts: exams?.attempts || [],
   });
 }

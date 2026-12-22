@@ -81,6 +81,13 @@ export async function createMeeting(ctx: Ctx) {
     const audience = ["all", "course", "students"].includes(b.audience) ? b.audience : "course";
     if (audience === "course" && !isId(b.courseId)) return err("COURSE_REQUIRED", 400);
     const startsAt = b.startsAt ? new Date(b.startsAt) : new Date();
+    // منع الدبل سبميت: نفس المدرس + نفس الوقت (+/- دقيقة) + نفس العنوان = حصة واحدة بس
+    const dup: any = await (M.Meeting as any).findOne({
+      title,
+      courseId: isId(b.courseId) ? b.courseId : null,
+      startsAt: { $gte: new Date(startsAt.getTime() - 60000), $lte: new Date(startsAt.getTime() + 60000) },
+    }).lean();
+    if (dup) return err("MEETING_DUPLICATE", 409, { hint: "الحصة دي متجدولة بالفعل في نفس الوقت.", meetingId: String(dup._id) });
     const m = await M.Meeting.create({
       title,
       agenda: b.agenda ? String(b.agenda) : "",

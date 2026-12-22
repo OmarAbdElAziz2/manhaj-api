@@ -51,10 +51,16 @@ export async function createCode(ctx: Ctx) {
     if (!code || code.length < 4) return err("INVALID_CODE", 400);
     const exists = await runAs({ tenantId: null, userId: "code", role: "platform_admin" }, () =>
       M.AccessCode.findOne({ code }).lean());
-    if (exists) return err("CODE_TAKEN", 409);
+    if (exists) return err("CODE_DUPLICATE", 409, { hint: "الكود ده مستخدم بالفعل — اختار كود تاني.", code });
     const scope = b.scope === "courses" ? "courses" : "all";
     const courseIds = scope === "courses" && Array.isArray(b.courseIds) ? b.courseIds.filter(isId) : [];
     if (scope === "courses" && !courseIds.length) return err("COURSE_REQUIRED", 400);
+    // منع الدبل سبميت: نفس العنوان ونفس النطاق خلال دقيقة = كود واحد
+    const dupCode: any = await (M.AccessCode as any).findOne({
+      label: String(b.label || ""), scope, createdBy: ctx.user!.userId,
+      createdAt: { $gte: new Date(Date.now() - 60000) },
+    }).lean();
+    if (dupCode) return err("CODE_DUPLICATE", 409, { hint: "الكود ده اتولد بالفعل — استخدمه أو غيّر العنوان.", code: dupCode.code });
     const rec = await M.AccessCode.create({
       code,
       label: String(b.label || ""),

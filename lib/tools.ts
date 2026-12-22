@@ -2,6 +2,7 @@ import { M } from "./models";
 import { inTenant, ok, err, needRole, type Ctx } from "./api-core";
 import { runAs } from "./tenant";
 import { FEATURES, TOOL_META, TOOL_PACKS, TOOL_IDS, resolveFeatures } from "./features";
+import { createIntent } from "./api-payments";
 
 const ADMIN = { tenantId: null, userId: "system", role: "platform_admin" as const };
 const asAdmin = <T>(fn: () => Promise<T>) => runAs(ADMIN, fn);
@@ -76,15 +77,26 @@ export async function buyTool(ctx: Ctx, toolId: string) {
     const tenant: any = await asAdmin(() => (M.Tenant as any).findById(ctx.user!.tenantId).lean());
     const resolved = await resolveFeatures(tenant);
     if (resolved.enabled[toolId]) return err("ALREADY_INCLUDED", 400, { hint: "الأداة دي موجودة في باقتك أصلاً." });
-    const dupe: any = await asAdmin(() => (M.ToolPurchase as any).findOne({ tenantId: ctx.user!.tenantId, toolId, status: "pending" }).lean());
-    if (dupe) return ok({ purchase: { id: String(dupe._id), status: "pending", price: dupe.price, days: dupe.days } });
-    const p: any = await asAdmin(() => (M.ToolPurchase as any).create({
-      tenantId: ctx.user!.tenantId, toolId, userId: ctx.user!.userId,
-      price: price.price, days: price.days || 0, status: "pending",
-    }));
+    // الشراء بقى بيمرّ على بوابة الدفع: نية دفع بنوع tool، والأداة بتفتح بعد تأكيد الدفع
+    const key = String(ctx.body?.idempotencyKey || `tool:${toolId}:${ctx.user!.userId}:${Date.now()}`);
+    const intentCtx: any = {
+      ...ctx,
+      body: {
+        kind: "tool",
+        amount: Number(price.price),
+        refId: null,
+        idempotencyKey: key,
+        description: `شراء أداة — ${(TOOL_META as any[]).find((x) => x.id === toolId)?.name || toolId}`,
+        metadata: { toolId, userId: ctx.user!.userId, days: price.days || 0 },
+      },
+    };
+    const res = await createIntent(intentCtx);
+    const payload: any = await res.json().catch(() => ({}));
+    if (!payload?.ok) return res;
     return ok({
-      purchase: { id: String(p._id), toolId, price: p.price, days: p.days, status: "pending" },
-      hint: "الطلب اتسجل — أول ما إدارة المنصة تأكده الأداة بتفتح لوحدها.",
+      intent: payload.intent,
+      checkoutUrl: payload.checkoutUrl || null,
+      hint: "افتح صفحة الدفع عشان تكمّل شراء الأداة.",
     }, 201);
   });
 }

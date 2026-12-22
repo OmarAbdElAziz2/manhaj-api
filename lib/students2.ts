@@ -1,3 +1,4 @@
+import { planLimitsFor, limitMessage } from "./features";
 import { M } from "./models";
 import { inTenant, ok, err, needRole, type Ctx } from "./api-core";
 import { hashPassword } from "./auth";
@@ -96,6 +97,12 @@ export async function createStudent(ctx: Ctx) {
       const dupe: any = await M.User.findOne({ email }).lean();
       if (dupe) return err("EMAIL_TAKEN", 409, { hint: "الإيميل ده مستخدم بالفعل — استخدم إيميل تاني أو اربطه بولي أمر." });
       if (password && password.length < 6) return err("INVALID_INPUT", 400, { hint: "الباسورد ٦ حروف على الأقل." });
+    }
+    const tenantRow: any = await M.Tenant.findById(ctx.user!.tenantId);
+    const info = await planLimitsFor(tenantRow);
+    const used = await M.Student.countDocuments({});
+    if (info.students > 0 && used >= info.students) {
+      return err("PLAN_LIMIT_STUDENTS", 402, { limit: info.students, used, plan: info.planSlug, hint: limitMessage("students", info) });
     }
     const student: any = await M.Student.create({
       name, phone: b.phone ? String(b.phone) : undefined, email: email || undefined,

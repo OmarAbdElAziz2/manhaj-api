@@ -24,23 +24,23 @@ export type FeatureDef = {
 };
 
 export const FEATURES: FeatureDef[] = [
-  { id: "courses", name: "الكورسات", desc: "إنشاء وإدارة الكورسات والطلاب المشتركين", group: "المحتوى", default: true, plans: ["free", "pro", "centre"] },
-  { id: "builder", name: "باني الكورسات", desc: "أبواب ووحدات ودروس وأنواع محتوى متعددة", group: "المحتوى", default: true, plans: ["free", "pro", "centre"] },
-  { id: "exams", name: "الامتحانات", desc: "امتحانات بتصحيح آلي ونتائج", group: "المحتوى", default: true, plans: ["free", "pro", "centre"] },
-  { id: "assignments", name: "الواجبات", desc: "واجبات وتسليم وتصحيح", group: "المحتوى", default: true, plans: ["free", "pro", "centre"] },
-  { id: "questions", name: "اسأل المعلم", desc: "أسئلة الطلبة على الدروس ورد المدرس", group: "الطلاب", default: true, plans: ["free", "pro", "centre"] },
-  { id: "meetings", name: "الحصص المباشرة", desc: "غرفة بث داخل المنصة", group: "الطلاب", default: true, plans: ["free", "pro", "centre"] },
-  { id: "access_codes", name: "أكواد الدخول", desc: "كود يفتح كورس أو أكتر من غير تسجيل", group: "الطلاب", default: true, plans: ["free", "pro", "centre"] },
-  { id: "parents", name: "بوابة ولي الأمر", desc: "متابعة الأبناء والتقارير الأسبوعية", group: "الطلاب", default: true, plans: ["free", "pro", "centre"] },
-  { id: "certificates", name: "الشهادات", desc: "شهادة عند إتمام الكورس", group: "الطلاب", default: true, plans: ["free", "pro", "centre"] },
-  { id: "manage", name: "إدارة الطلاب", desc: "بحث وملفات ومجموعات وإجراءات جماعية", group: "الطلاب", default: true, plans: ["free", "pro", "centre"] },
-  { id: "coupons", name: "الكوبونات والمدفوعات", desc: "كوبونات خصم ومحفظة وتحصيل", group: "التشغيل", default: true, plans: ["free", "pro", "centre"] },
-  { id: "site", name: "موقع الأكاديمية والنشر", desc: "محرر الموقع والنشر على لينك", group: "التشغيل", default: true, plans: ["free", "pro", "centre"] },
-  { id: "directory", name: "الظهور في الدليل", desc: "ظهور الأكاديمية في دليل المنصة", group: "النمو", default: true, plans: ["free", "pro", "centre"] },
-  { id: "contests", name: "المسابقات", desc: "مسابقات ولوحة صدارة", group: "النمو", default: true, plans: ["free", "pro", "centre"] },
-  { id: "analytics", name: "تقارير متقدمة", desc: "تحليلات الحضور والدرجات والتحويل", group: "النمو", default: true, plans: ["free", "pro", "centre"] },
-  { id: "team", name: "فريق العمل والصلاحيات", desc: "إضافة أعضاء فريق بأدوار وصلاحيات لكل مدرس", group: "الفريق", default: false, plans: ["trial", "pro", "centre"] },
-  { id: "bulk", name: "الإجراءات الجماعية", desc: "تحديد طلاب بالجملة وإضافة لمجموعة أو إرسال دعوة", group: "الفريق", default: true, plans: ["free", "pro", "centre"] },
+  { id: "courses", name: "الكورسات", desc: "إنشاء وإدارة الكورسات والطلاب المشتركين", group: "المحتوى", default: true, plans: ["free", "basic", "pro", "enterprise"] },
+  { id: "builder", name: "باني الكورسات", desc: "أبواب ووحدات ودروس وأنواع محتوى متعددة", group: "المحتوى", default: true, plans: ["free", "basic", "pro", "enterprise"] },
+  { id: "exams", name: "الامتحانات", desc: "امتحانات بتصحيح آلي ونتائج", group: "المحتوى", default: true, plans: ["free", "basic", "pro", "enterprise"] },
+  { id: "assignments", name: "الواجبات", desc: "واجبات وتسليم وتصحيح", group: "المحتوى", default: true, plans: ["free", "basic", "pro", "enterprise"] },
+  { id: "questions", name: "اسأل المعلم", desc: "أسئلة الطلبة على الدروس ورد المدرس", group: "الطلاب", default: true, plans: ["free", "basic", "pro", "enterprise"] },
+  { id: "meetings", name: "الحصص المباشرة", desc: "غرفة بث داخل المنصة", group: "الطلاب", default: false, plans: ["pro", "enterprise"] },
+  { id: "access_codes", name: "أكواد الدخول", desc: "كود يفتح كورس أو أكتر من غير تسجيل", group: "الطلاب", default: true, plans: ["free", "basic", "pro", "enterprise"] },
+  { id: "parents", name: "بوابة ولي الأمر", desc: "متابعة الأبناء والتقارير الأسبوعية", group: "الطلاب", default: true, plans: ["free", "basic", "pro", "enterprise"] },
+  { id: "certificates", name: "الشهادات", desc: "شهادة عند إتمام الكورس", group: "الطلاب", default: false, plans: ["basic", "pro", "enterprise"] },
+  { id: "manage", name: "إدارة الطلاب", desc: "بحث وملفات ومجموعات وإجراءات جماعية", group: "الطلاب", default: true, plans: ["free", "basic", "pro", "enterprise"] },
+  { id: "coupons", name: "الكوبونات والمدفوعات", desc: "كوبونات خصم ومحفظة وتحصيل", group: "التشغيل", default: false, plans: ["basic", "pro", "enterprise"] },
+  { id: "site", name: "موقع الأكاديمية والنشر", desc: "محرر الموقع والنشر على لينك", group: "التشغيل", default: true, plans: ["free", "basic", "pro", "enterprise"] },
+  { id: "directory", name: "الظهور في الدليل", desc: "ظهور الأكاديمية في دليل المنصة", group: "النمو", default: false, plans: ["pro", "enterprise"] },
+  { id: "contests", name: "المسابقات", desc: "مسابقات ولوحة صدارة", group: "النمو", default: false, plans: ["basic", "pro", "enterprise"] },
+  { id: "analytics", name: "تقارير متقدمة", desc: "تحليلات الحضور والدرجات والتحويل", group: "النمو", default: false, plans: ["basic", "pro", "enterprise"] },
+  { id: "team", name: "فريق العمل والصلاحيات", desc: "إضافة أعضاء فريق بأدوار وصلاحيات لكل مدرس", group: "الفريق", default: false, plans: ["enterprise"] },
+  { id: "bulk", name: "الإجراءات الجماعية", desc: "تحديد طلاب بالجملة وإضافة لمجموعة أو إرسال دعوة", group: "الفريق", default: false, plans: ["pro", "enterprise"] },
 ];
 
 
@@ -91,7 +91,7 @@ const TOOLS: { id: string; name: string; desc: string; pack: string }[] = [
 for (const t of TOOLS) {
   FEATURES.push({
     id: t.id, name: t.name, desc: t.desc, group: "الأدوات",
-    default: t.pack === "general", plans: t.pack === "general" ? ["free", "pro", "centre"] : ["pro", "centre"],
+    default: false, plans: t.pack === "general" ? ["basic", "pro", "enterprise"] : ["pro", "enterprise"],
     pack: t.pack,
   });
 }
@@ -101,13 +101,24 @@ export const TOOL_META = TOOLS;
 export const FEATURE_IDS = FEATURES.map((f) => f.id);
 
 export const DEFAULT_PLANS = [
-  { slug: "free", name: "الباقة المجانية", tagline: "كل الأساسيات بدون كارت", price: 0, days: 30, features: FEATURES.filter((f) => f.plans.includes("free") && f.id !== "team").map((f) => f.id), isDefault: true, available: true, sort: 10 },
-  { slug: "pro", name: "باقة المحترف", tagline: "بتفتح فريق العمل والصلاحيات", price: 0, days: 30, features: FEATURES.filter((f) => f.plans.includes("pro")).map((f) => f.id), isDefault: false, available: false, sort: 20 },
-  { slug: "centre", name: "باقة المركز", tagline: "للسناتر والأكاديميات الكبيرة", price: 0, days: 30, features: FEATURES.filter((f) => f.plans.includes("centre")).map((f) => f.id), isDefault: false, available: false, sort: 30 },
+  { slug: "free", name: "الباقة المجانية", tagline: "كورس واحد و٥٠ طالب — بدون كارت", price: 0, priceMonthly: 0, priceYearly: 0, days: 30, features: FEATURES.filter((f) => f.plans.includes("free") && f.id !== "team").map((f) => f.id), isDefault: true, available: true, sort: 10, limits: { courses: 1, students: 50 } },
+  { slug: "basic", name: "الباقة الأساسية", tagline: "٣ كورسات و١٥٠ طالب مع الشهادات والمسابقات", price: 199, priceMonthly: 199, priceYearly: 1990, days: 30, features: FEATURES.filter((f) => f.plans.includes("free") || f.plans.includes("basic")).map((f) => f.id), isDefault: false, available: true, sort: 20, limits: { courses: 3, students: 150 } },
+  { slug: "pro", name: "باقة المحترف", tagline: "١٠ كورسات و٥٠٠ طالب مع الحصص المباشرة والأدوات", price: 399, priceMonthly: 399, priceYearly: 3990, days: 30, features: FEATURES.filter((f) => f.plans.includes("free") || f.plans.includes("basic") || f.plans.includes("pro")).map((f) => f.id), isDefault: false, available: true, sort: 30, limits: { courses: 10, students: 500 } },
+  { slug: "enterprise", name: "الباقة المؤسسية", tagline: "كورسات وطلاب بلا حد مع فريق العمل", price: 899, priceMonthly: 899, priceYearly: 8990, days: 30, features: FEATURES.map((f) => f.id), isDefault: false, available: true, sort: 40, limits: { courses: 0, students: 0 } },
 ];
 
 /** بذر الباقات لو لسه مفيش (مرة واحدة) */
-export async function ensurePlans() {
+let plansSeededAt = 0;
+const PLANS_TTL_MS = 5 * 60 * 1000;
+
+export async function ensurePlans(force = false) {
+  // البذر والمزامنة مرة كل ٥ دقايق لكل نسخة — مش مع كل طلب
+  if (!force && Date.now() - plansSeededAt < PLANS_TTL_MS) return;
+  await ensurePlansInner();
+  plansSeededAt = Date.now();
+}
+
+async function ensurePlansInner() {
   await connect();
   const admin = { tenantId: null, userId: "system", role: "platform_admin" as const };
   const count = await runAs(admin, () => (M.Plan as any).countDocuments({}));
@@ -115,11 +126,25 @@ export async function ensurePlans() {
     // مزامنة خفيفة: أي ميزة اتضافت لباقة في الكود بتتضاف للباقة المحفوظة (بدون حذف أي حاجة)
     for (const p of DEFAULT_PLANS) {
       const doc: any = await runAs(admin, () => (M.Plan as any).findOne({ slug: p.slug }).lean());
-      if (!doc) continue;
+      if (!doc) {
+        await runAs(admin, () => M.Plan.create({ ...p, currency: "EGP" }));
+        continue;
+      }
+      const patch: any = {};
+      if (!doc.priceMonthly && (p as any).priceMonthly) patch.priceMonthly = (p as any).priceMonthly;
+      if (!doc.priceYearly && (p as any).priceYearly) patch.priceYearly = (p as any).priceYearly;
+      if (!doc.price && (p as any).price) patch.price = (p as any).price;
+      if (!doc.limits && (p as any).limits) patch.limits = (p as any).limits;
+      const OLD_TAGLINES = ["كل الأساسيات بدون كارت", "للمدرس اللي بدأ يكبر", "بتفتح فريق العمل والصلاحيات", "للسناتر والأكاديميات الكبيرة"];
+      if (!doc.tagline || OLD_TAGLINES.includes(String(doc.tagline))) patch.tagline = (p as any).tagline;
+      if (Object.keys(patch).length) {
+        await runAs(admin, () => (M.Plan as any).updateOne({ slug: p.slug }, { $set: patch }));
+      }
       const current: string[] = doc.features || [];
-      const missing = (p.features as string[]).filter((f) => !current.includes(f));
-      if (missing.length) {
-        await runAs(admin, () => (M.Plan as any).updateOne({ slug: p.slug }, { $set: { features: [...current, ...missing] } }));
+      if (!doc.featuresCustom) {
+        const want = p.features as string[];
+        const same = want.length === current.length && want.every((f) => current.includes(f));
+        if (!same) await runAs(admin, () => (M.Plan as any).updateOne({ slug: p.slug }, { $set: { features: want } }));
       }
     }
     return;
@@ -147,31 +172,52 @@ async function loadOverrides() {
 }
 
 /** الحالة النهائية لكل ميزة لمدرس معيّن */
+export function invalidateFeatureCache() { plansSeededAt = 0; featureCache.clear(); }
+
+const featureCache = new Map<string, { at: number; value: ResolvedFeatures }>();
+const FEATURES_TTL_MS = 60 * 1000;
+
 export async function resolveFeatures(tenant: any): Promise<ResolvedFeatures> {
+  const key = `${tenant?._id || tenant?.id || "none"}:${tenant?.plan || "free"}`;
+  const hit = featureCache.get(key);
+  if (hit && Date.now() - hit.at < FEATURES_TTL_MS) return hit.value;
+  const value = await resolveFeaturesInner(tenant);
+  featureCache.set(key, { at: Date.now(), value });
+  if (featureCache.size > 500) featureCache.clear();
+  return value;
+}
+
+async function resolveFeaturesInner(tenant: any): Promise<ResolvedFeatures> {
   await ensurePlans();
   const admin = { tenantId: null, userId: "system", role: "platform_admin" as const };
   const plans: any[] = await runAs(admin, () => (M.Plan as any).find({}).lean()) as any[];
   const { global, tenants } = await loadOverrides();
   const planSlug = String(tenant?.plan || "free");
-  const plan = plans.find((p) => p.slug === planSlug) || plans.find((p) => p.isDefault) || plans[0];
+  const isTrial = planSlug === "trial";
+  // التجريبية = نفس ميزات المجانية + اللي معلّم إنه متاح للتجربة
+  const freePlan = plans.find((p) => p.slug === "free") || plans.find((p) => p.isDefault) || plans[0];
+  const plan = isTrial ? freePlan : (plans.find((p) => p.slug === planSlug) || freePlan);
   const planFeatures: string[] = plan?.features || [];
   const tenantOverrides = tenants[String(tenant?._id || tenant?.id || "")] || {};
 
-  const isTrial = planSlug === "trial";
   const features: FeatureState[] = FEATURES.map((f) => {
     const inPlan = planFeatures.includes(f.id);
-    // الباقة التجريبية بتفتح الميزات اللي معلّمة إنها متاحة في trial (زي فريق العمل بحد ٣)
     const trialAllows = isTrial && (f.plans || []).includes("trial");
-    let enabled = inPlan || f.default || trialAllows;
-    let source: FeatureState["source"] = inPlan ? "plan" : (trialAllows ? "plan" : "default");
-    if (typeof global[f.id] === "boolean") { enabled = global[f.id]; source = "global"; }
-    if (typeof tenantOverrides[f.id] === "boolean") { enabled = tenantOverrides[f.id]; source = "tenant"; }
+    // الباقة هي مصدر الحقيقة الوحيد: مفيش تفعيل افتراضي بيتخطاها
+    let enabled = inPlan || trialAllows;
+    let source: FeatureState["source"] = "plan";
+    // السوبر أدمن يقدر يقفل ميزة عالميًا، لكن مايفتحهاش بره الباقة
+    if (global[f.id] === false) { enabled = false; source = "global"; }
+    if (typeof tenantOverrides[f.id] === "boolean") {
+      enabled = tenantOverrides[f.id] && (inPlan || trialAllows);
+      source = "tenant";
+    }
     return { id: f.id, enabled, source };
   });
 
   const enabled: Record<string, boolean> = {};
   features.forEach((f) => { enabled[f.id] = f.enabled; });
-  return { plan: plan?.slug || planSlug, planName: plan?.name || planSlug, features, enabled };
+  return { plan: planSlug, planName: isTrial ? "الباقة التجريبية" : (plan?.name || planSlug), features, enabled };
 }
 
 export async function featureEnabled(tenant: any, id: string): Promise<boolean> {
@@ -201,22 +247,31 @@ export async function gate(featureId: string): Promise<Response | null> {
     if (!tenant) return null;
     const on = await featureEnabled(tenant, featureId);
     if (on) return null;
-    return featureOffResponse(featureId);
+    return await featureOffResponse(featureId, String(tenant.plan || "free"));
   } catch {
     return null;
   }
 }
 
-export function featureOffResponse(id: string, planId?: string) {
+export async function featureOffResponse(id: string, planId?: string) {
   const f = FEATURES.find((x) => x.id === id);
-  const plans = (f?.plans || []).filter(Boolean);
-  const planNames: Record<string, string> = { trial: "التجريبية", free: "المجانية", pro: "الاحترافية", centre: "السنتر" };
-  const where = plans.length ? `متاحة في باقات: ${plans.map((p) => planNames[p] || p).join(" / ")}` : "مش متاحة في أي باقة حاليًا";
-  const current = planId ? ` باقتك الحالية «${planNames[planId] || planId}»` : "";
+  const slugs = (f?.plans || []).filter(Boolean);
+  const admin = { tenantId: null, userId: "system", role: "platform_admin" as const };
+  let rows: any[] = [];
+  try { await ensurePlans(); rows = await runAs(admin, () => (M.Plan as any).find({}).lean()) as any[]; } catch {}
+  const nameOf = (slug: string) => {
+    if (slug === "trial") return "الباقة التجريبية";
+    return rows.find((p) => p.slug === slug)?.name || slug;
+  };
+  const where = slugs.length ? slugs.map(nameOf).join("، ") : "";
+  const current = planId ? `الباقة الحالية «${nameOf(planId)}»` : "الباقة الحالية";
   return err("FEATURE_DISABLED", 403, {
     feature: id,
-    plans,
-    hint: `ميزة «${f?.name || id}» مش موجودة في${current} — ${where}.`,
+    featureName: f?.name || id,
+    plans: slugs,
+    plansText: where,
+    upgradeUrl: "/plans/",
+    hint: `${current} مش فيها «${f?.name || id}». ${where ? `متاحة في: ${where}.` : ""} تقدر ترقّي الباقة من صفحة الباقات.`,
   });
 }
 
@@ -296,7 +351,8 @@ export async function adminPlans(ctx: Ctx) {
     const admin = { tenantId: null, userId: "system", role: "platform_admin" as const };
     if (ctx.method === "GET") {
       const plans: any[] = await runAs(admin, () => (M.Plan as any).find({}).sort({ sort: 1 }).lean()) as any[];
-      return ok({ plans: plans.map((p) => ({ id: String(p._id), slug: p.slug, name: p.name, tagline: p.tagline, price: p.price, currency: p.currency, days: p.days, features: p.features || [], available: p.available !== false, isDefault: !!p.isDefault, sort: p.sort ?? 100 })) });
+      return ok({ plans: plans.map((p) => ({ id: String(p._id), slug: p.slug, name: p.name, tagline: p.tagline, price: p.price, priceMonthly: p.priceMonthly ?? p.price ?? 0, priceYearly: p.priceYearly ?? 0,
+        limits: { courses: Number(p.limits?.courses || 0), students: Number(p.limits?.students || 0) }, currency: p.currency, days: p.days, features: p.features || [], available: p.available !== false, isDefault: !!p.isDefault, sort: p.sort ?? 100 })) });
     }
     if (ctx.method === "POST") {
       const b = ctx.body || {};
@@ -325,21 +381,42 @@ export async function adminPlanUpdate(ctx: Ctx, slug: string) {
     if (ctx.method === "DELETE") {
       if (plan.isDefault) return err("PLAN_DEFAULT_PROTECTED", 409);
       await runAs(admin, () => (M.Plan as any).deleteOne({ _id: plan._id }));
+      invalidateFeatureCache();
       return ok({ deleted: true });
     }
     const b = ctx.body || {};
     if (b.name !== undefined) plan.name = String(b.name);
     if (b.tagline !== undefined) plan.tagline = String(b.tagline);
     if (b.price !== undefined) plan.price = Number(b.price);
+    // الأسعار: أرقام موجبة بس. الصفر مسموح للباقة الافتراضية (المجانية) فقط
+    for (const [key, label] of [["priceMonthly", "السعر الشهري"], ["priceYearly", "السعر السنوي"]] as const) {
+      const raw = (b as any)[key];
+      if (raw === undefined) continue;
+      const v = Number(raw);
+      if (!Number.isFinite(v) || String(raw).trim() === "") {
+        return err("PRICE_INVALID", 400, { hint: `${label} لازم يكون رقم.` });
+      }
+      if (v < 0) return err("PRICE_NEGATIVE", 400, { hint: `${label} ماينفعش يكون سالب.` });
+      if (v === 0 && !plan.isDefault) return err("PRICE_ZERO", 400, { hint: `${label} لازم يكون أكبر من صفر — الصفر للباقة المجانية بس.` });
+      if (v > 0 && v < 1) return err("PRICE_TOO_LOW", 400, { hint: `${label} أقل من الحد الأدنى (١ جنيه).` });
+      (plan as any)[key] = v;
+    }
     if (b.days !== undefined) plan.days = Number(b.days);
     if (b.available !== undefined) plan.available = !!b.available;
+    if (b.limits && typeof b.limits === "object") {
+      plan.limits = {
+        courses: Number(b.limits.courses ?? plan.limits?.courses ?? 0),
+        students: Number(b.limits.students ?? plan.limits?.students ?? 0),
+      };
+    }
     if (b.sort !== undefined) plan.sort = Number(b.sort);
-    if (Array.isArray(b.features)) plan.features = b.features.filter((x: string) => FEATURE_IDS.includes(x));
+    if (Array.isArray(b.features)) { plan.features = b.features.filter((x: string) => FEATURE_IDS.includes(x)); plan.featuresCustom = true; }
     if (b.isDefault === true) {
       await runAs(admin, () => (M.Plan as any).updateMany({}, { $set: { isDefault: false } }));
       plan.isDefault = true;
     }
     await plan.save();
+    invalidateFeatureCache();
     return ok({ plan });
   });
 }
@@ -375,4 +452,44 @@ export async function adminAssignPlan(ctx: Ctx) {
     const resolved = await resolveFeatures(tenant);
     return ok({ tenant: { id: String(tenant._id), name: tenant.name, plan: tenant.plan, status: tenant.status, endsAt: tenant.subscriptionEndsAt }, features: resolved.features.filter((f) => f.enabled).map((f) => f.id) });
   });
+}
+
+/** باقات المنصة المتاحة للعرض والشراء — بدون تسجيل دخول */
+export async function publicPlans(ctx: Ctx) {
+  await ensurePlans();
+  const admin = { tenantId: null, userId: "system", role: "platform_admin" as const };
+  const rows: any[] = await runAs(admin, () => (M.Plan as any).find({}).sort({ sort: 1 }).lean()) as any[];
+  return ok({
+    allFeatures: FEATURES.map((f) => ({ id: f.id, name: f.name })),
+    plans: rows.map((p) => ({
+      slug: p.slug, name: p.name, tagline: p.tagline,
+      priceMonthly: Number(p.priceMonthly ?? p.price ?? 0),
+      priceYearly: Number(p.priceYearly ?? 0),
+      currency: p.currency || "EGP",
+      features: (p.features || []).map((id: string) => {
+        const f = FEATURES.find((x) => x.id === id);
+        return { id, name: f?.name || id };
+      }),
+      limits: { courses: Number(p.limits?.courses || 0), students: Number(p.limits?.students || 0) },
+      available: p.available !== false, isDefault: !!p.isDefault,
+    })),
+  });
+}
+
+/** حدود الباقة الحالية للأكاديمية — 0 معناها بلا حد */
+export async function planLimitsFor(tenant: any) {
+  const admin = { tenantId: null, userId: "system", role: "platform_admin" as const };
+  const slug = String(tenant?.plan || "free");
+  let plan: any = null;
+  try { plan = await runAs(admin, () => (M.Plan as any).findOne({ slug }).lean()); } catch {}
+  const courses = Number(plan?.limits?.courses ?? tenant?.limits?.courses ?? 0);
+  const students = Number(plan?.limits?.students ?? tenant?.limits?.students ?? 0);
+  return { planSlug: slug, planName: plan?.name || slug, courses, students };
+}
+
+/** رسالة رفض واضحة: الباقة والحد واللي فيها */
+export function limitMessage(kind: "courses" | "students", info: any) {
+  const n = kind === "courses" ? info.courses : info.students;
+  const what = kind === "courses" ? "كورس" : "طالب";
+  return `باقتك «${info.planName}» بتسمح بـ${n} ${what} كحد أقصى. وفّرت الحد — ترقّي الباقة من صفحة الباقات عشان تزوّد.`;
 }

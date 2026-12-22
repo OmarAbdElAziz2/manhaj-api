@@ -1,7 +1,7 @@
-import { authAction, listCourses, createCourse, getCourse, treeOp, updateTenant, getTenant, listStudents, enroll, listInvoices, getLesson, getStudent, getMyProfile, fixPaidTotals, cleanupTestData, ok, err } from "@/lib/api-core";
+import { authAction, listCourses, createCourse, updateCourse, getCourse, meOverview, treeOp, updateTenant, getTenant, listStudents, enroll, listInvoices, getLesson, getStudent, getMyProfile, fixPaidTotals, cleanupTestData, ok, err } from "@/lib/api-core";
 import { behaviorPoints, awardBehaviorPoints } from "@/lib/api-behavior";
 import { adminDeleteUser, adminArchiveUser } from "@/lib/admin-users";
-import { createIntent, listIntents, refundIntent, paymentWebhook, mockSettle, getPaymentSettings, updatePaymentSettings } from "@/lib/api-payments";
+import { createIntent, getIntent, listIntents, refundIntent, paymentWebhook, mockSettle, getPaymentSettings, updatePaymentSettings } from "@/lib/api-payments";
 import { runIsolationTest } from "@/lib/selftest";
 import { listContests, createContest, getContest, enterContest, submitContest, contestResults, publicContests, updateContest, deleteContest, publicLeaderboard } from "@/lib/contests";
 import { gradeSheet, acceptAutoGrade, publicCourse, publicCourses, publicTeacher } from "@/lib/api-vision";
@@ -10,10 +10,11 @@ import { startAttempt, tabSwitch, submitTimed, bookings, createBooking, payBooki
 import { certTemplates, issueCertificates, certificatesList, verifyCertificate, certificateDetail, certificatePdf, certificatesPdf } from "@/lib/certificates";
 import { teacherHome, adminHome, health } from "@/lib/home";
 import { toolsCatalog, buyTool, adminToolPricing, adminToolPurchases, decksApi } from "@/lib/tools";
+import { rescueDashboard, rescueScan, rescueRules, rescueCase } from "@/lib/rescue";
 import { adminStats, adminTeachers as adminTeachersV2, adminTeacherDetail, adminDeleteTenant, adminAllStudents, adminUpdateUser, adminExportTenant, adminImportTenant, adminExportStudent, adminImportStudent } from "@/lib/admin-manage";
 import { studentsHub, createStudent, studentProfile, studentNotes, studentParent, bulkStudents, cohortsApi, attendanceApi, gradesApi, parentsHub } from "@/lib/students2";
 import { groups, createGroup, addMembers, issueCertificate, certificates, schedule, addSlot, checkSlot, referrals, createReferral, redeemReferral } from "@/lib/api-teaching";
-import { wallet, requestPayout, decidePayout, adminPayouts, platformMoney } from "@/lib/money";
+import { wallet, walletTopup, requestPayout, decidePayout, adminPayouts, platformMoney } from "@/lib/money";
 import { indexCourse, ask, escalate, tutorQueue, tutorInsights, providerInfo, setUsageCap } from "@/lib/tutor";
 import { assignments, createAssignment, submitAssignment, gradeSubmission, questions, addQuestion, examFromBank, coupons, createCoupon, redeemCoupon, createInstallments, payInstallment } from "@/lib/api-extras";
 import { listExams, createExam, publishExam, submitAttempt, watch, analytics, paymentIntent, confirmPayment, redeemVoucher, parentsAction, adminOverview, listPayments } from "@/lib/api-more";
@@ -24,7 +25,7 @@ import { adminStudents, adminTeachers, adminRevenue, adminTenantUpdate, adminUse
 import { listCodes, createCode, updateCode, deleteCode, redeemCode } from "@/lib/api-access";
 import { getSite, updateSite, publishSite, unpublishSite } from "@/lib/site";
 import { getSubscription, activatePlan, cancelPlan } from "@/lib/api-billing";
-import { myFeatures, adminFeatureMatrix, adminSetFeature, adminPlans, adminPlanUpdate, adminAssignPlan, gate } from "@/lib/features";
+import { myFeatures, adminFeatureMatrix, adminSetFeature, adminPlans, adminPlanUpdate, adminAssignPlan, publicPlans, gate } from "@/lib/features";
 import { teamHome, teamRoles, teamMembers, teamMe, gateTeam } from "@/lib/team";
 import { sessionFromCookies } from "@/lib/auth";
 import { parentInvite, parentDashboard, parentWeekly, parentNote } from "@/lib/api-parent";
@@ -49,6 +50,33 @@ function cors(req: Request, res: Response) {
 }
 export const dynamic = "force-dynamic";
 
+
+/** تجميع قراءات الصفحة في رد واحد: /bundle?p=students&p=cohorts */
+const BUNDLE_ALLOWED = new Set([
+  "home", "site", "meetings", "team", "team/members", "team/roles", "tools", "students", "courses",
+  "cohorts", "attendance", "decks", "invoices", "exams", "assignments", "contests", "access-codes",
+  "parents", "directory", "behavior-points", "features", "subscription", "tenant", "wallet", "profile",
+  "certificates", "certificate-templates", "groups", "grades", "me/overview",
+]);
+
+async function bundleRead(req: Request, paths: string[]) {
+  const url = new URL(req.url);
+  const results = await Promise.all(paths.map(async (p) => {
+    if (!BUNDLE_ALLOWED.has(p)) return [p, { ok: false, error: "BUNDLE_NOT_ALLOWED" }];
+    const sub = new URL(url.toString());
+    sub.pathname = `/api/v1/${p}`;
+    const subReq = new Request(sub.toString(), { method: "GET", headers: req.headers });
+    try {
+      const res = await handle(subReq, "GET");
+      const json = await res.json().catch(() => ({}));
+      return [p, json];
+    } catch (e: any) {
+      return [p, { ok: false, error: "BUNDLE_FAILED" }];
+    }
+  }));
+  return Response.json({ ok: true, parts: Object.fromEntries(results) });
+}
+
 async function handle(req: Request, method: string) {
   const url = new URL(req.url);
   const parts = url.pathname.replace(/^\/api\/v1\//, "").split("/").filter(Boolean);
@@ -64,6 +92,8 @@ async function handle(req: Request, method: string) {
 
   try {
     if (a === "health") return await health(ctx);
+    if (a === "bundle" && method === "GET") return await bundleRead(req, (url.searchParams.get("p") || "").split(",").map((x) => x.trim()).filter(Boolean));
+    if (a === "plans" && !b && method === "GET") return await publicPlans(ctx);
     if (a === "auth") return await authAction(b, ctx);
 
     // بوابات الميزات: لو السوبر أدمن قفلها لمدرس، الـAPI بيرفض فعلًا
@@ -71,7 +101,7 @@ async function handle(req: Request, method: string) {
       meetings: "meetings", "access-codes": "access_codes", parents: "parents", team: "team",
       manage: "manage", coupons: "coupons", site: "site", contests: "contests",
       courses: "courses", students: "manage", exams: "exams", assignments: "assignments",
-      tutor: "questions", invoices: "coupons", payments: "coupons", analytics: "analytics",
+      tutor: "questions", invoices: "coupons", analytics: "analytics",
       certificates: "certificates", "certificate-templates": "certificates", groups: "manage", cohorts: "manage", attendance: "manage", grades: "manage", "parent-records": "parents",
     };
     if (a === "team" && b === "me" && !c) return await teamMe(ctx);
@@ -84,6 +114,7 @@ async function handle(req: Request, method: string) {
     if (a === "payments" && b === "webhook" && c) return await paymentWebhook(ctx, c);
     if (a === "payments" && b === "mock" && c && parts[3] === "settle") return await mockSettle(ctx, c);
     if (a === "payments" && b === "intent" && method === "POST") return await createIntent(ctx);
+    if (a === "payments" && b === "intents" && c && method === "GET") return await getIntent(ctx, c);
     if (a === "payments" && b === "intents" && method === "GET") return await listIntents(ctx);
     if (a === "payments" && b && c === "refund" && method === "POST") return await refundIntent(ctx, b);
     if (a === "admin" && b === "payments" && c === "settings") {
@@ -118,6 +149,11 @@ async function handle(req: Request, method: string) {
     if (a === "admin" && b === "home") return await adminHome(ctx);
     if (a === "decks" && !b) return await decksApi(ctx);
     if (a === "decks" && b) return await decksApi(ctx, b);
+    if (a === "rescue" && !b && method === "GET") return await rescueDashboard(ctx);
+    if (a === "rescue" && b === "scan" && method === "POST") return await rescueScan(ctx);
+    if (a === "rescue" && b === "rules") return await rescueRules(ctx);
+    if (a === "rescue" && b === "cases" && !c) return await rescueDashboard(ctx);
+    if (a === "rescue" && b === "cases" && c) return await rescueCase(ctx, c);
     if (a === "tools" && !b) return await toolsCatalog(ctx);
     if (a === "tools" && b && c === "buy") return await buyTool(ctx, b);
     if (a === "admin" && b === "tool-pricing") return await adminToolPricing(ctx);
@@ -157,6 +193,7 @@ async function handle(req: Request, method: string) {
     if (a === "parent-records" && !b) return await parentsHub(ctx);
     if (a === "parent-records" && b) return await parentsHub(ctx, b);
     if (a === "courses" && !b) return method === "GET" ? await listCourses(ctx) : await createCourse(ctx);
+    if (a === "courses" && b && method === "PATCH") return await updateCourse(ctx, b);
     if (a === "courses" && b && c === "tree") return await treeOp(ctx, b);
     if (a === "courses" && b && c === "builder") return await builderOp(ctx, b);
     if (a === "courses" && b && c === "installments") return await createInstallments(ctx, b);
@@ -198,6 +235,7 @@ async function handle(req: Request, method: string) {
     if (a === "referrals" && b === "redeem") return await redeemReferral(ctx);
     if (a === "wallet" && !b) return await wallet(ctx);
     if (a === "wallet" && b === "payout") return await requestPayout(ctx);
+    if (a === "wallet" && b === "topup" && method === "POST") return await walletTopup(ctx);
     if (a === "payouts" && b && c === "decide") return await decidePayout(ctx, b);
     if (a === "admin" && b === "payouts") return await adminPayouts(ctx);
     if (a === "admin" && b === "money") return await platformMoney(ctx);
@@ -232,6 +270,7 @@ async function handle(req: Request, method: string) {
     if (a === "lessons" && b) return await getLesson(ctx, b);
     if (a === "students" && b) return await getStudent(ctx, b);
     if (a === "profile") return await getMyProfile(ctx);
+    if (a === "me" && b === "overview" && method === "GET") return await meOverview(ctx);
     if (a === "admin" && b === "fix-paidtotal") return await fixPaidTotals(ctx);
     if (a === "admin" && b === "cleanup") return await cleanupTestData(ctx);
     if (a === "enrollments" && !b) return await enroll(ctx);

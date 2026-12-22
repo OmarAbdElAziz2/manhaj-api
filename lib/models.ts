@@ -55,7 +55,7 @@ const userSchema = new Schema({
 
 const courseSchema = new Schema({
   title: String, subtitle: String, grade: String, subject: String,
-  price: { type: Number, default: 0 }, published: { type: Boolean, default: false },
+  price: { type: Number, default: 0 }, monthlyPrice: { type: Number, default: 0 }, published: { type: Boolean, default: false },
   currency: { type: String, default: "EGP" },
   discountPercent: { type: Number, default: 0 },
   cap: { type: Number, default: 0 },
@@ -157,7 +157,8 @@ const paymentSchema = new Schema({
 
 const invoiceSchema = new Schema({
   studentId: Schema.Types.ObjectId, intentId: Schema.Types.ObjectId, title: String, amount: Number,
-  status: { type: String, enum: ["paid", "open"], default: "open" }, issuedAt: { type: Date, default: Date.now },
+  status: { type: String, enum: ["paid", "open", "refunded"], default: "open" }, issuedAt: { type: Date, default: Date.now },
+  refundedAt: Date, refundedAmount: Number,
 }, opts);
 
 const voucherSchema = new Schema({
@@ -309,7 +310,7 @@ const usageSchema = new Schema({
 usageSchema.index({ tenantId: 1, month: 1 }, { unique: true });
 
 const ledgerSchema = new Schema({
-  type: { type: String, enum: ["sale", "commission", "payout", "refund", "adjustment"] },
+  type: { type: String, enum: ["sale", "commission", "payout", "refund", "adjustment", "topup"] },
   amount: Number, currency: { type: String, default: "EGP" },
   refKind: String, refId: Schema.Types.ObjectId,
   note: String, at: { type: Date, default: Date.now },
@@ -436,6 +437,10 @@ const planSchema = new Schema({
   slug: { type: String, unique: true, required: true },
   name: String, tagline: String,
   price: { type: Number, default: 0 }, currency: { type: String, default: "EGP" },
+  priceMonthly: { type: Number, default: 0 },
+  priceYearly: { type: Number, default: 0 },
+  limits: { courses: { type: Number, default: 0 }, students: { type: Number, default: 0 } },
+  featuresCustom: { type: Boolean, default: false },
   days: { type: Number, default: 30 },
   features: [String],
   isDefault: { type: Boolean, default: false },
@@ -455,6 +460,39 @@ const toolPurchaseSchema = new Schema({
   status: { type: String, enum: ["pending", "active", "expired", "rejected"], default: "pending" },
   startsAt: Date, expiresAt: Date, decidedAt: Date, note: String,
 }, opts);
+
+const rescueRuleSchema = new Schema({
+  key: String,
+  label: String,
+  weight: { type: Number, default: 10 },
+  enabled: { type: Boolean, default: true },
+  params: Schema.Types.Mixed,
+  sort: { type: Number, default: 100 },
+}, opts);
+
+const rescueCaseSchema = new Schema({
+  studentId: { type: Schema.Types.ObjectId, ref: "Student" },
+  studentName: String,
+  courseId: { type: Schema.Types.ObjectId, ref: "Course" },
+  courseTitle: String,
+  groupName: String,
+  type: { type: String, default: "engagement" },
+  score: { type: Number, default: 0 },
+  severity: { type: String, enum: ["watch", "declining", "urgent"], default: "watch" },
+  reasons: [String],
+  signals: Schema.Types.Mixed,
+  detectedAt: { type: Date, default: Date.now },
+  lastScanAt: Date,
+  ownerUserId: Schema.Types.ObjectId,
+  ownerName: String,
+  actionRequired: String,
+  status: { type: String, enum: ["open", "in_progress", "resolved", "dismissed"], default: "open" },
+  resolvedAt: Date,
+  outcome: Schema.Types.Mixed,
+  history: [{ at: Date, kind: String, text: String, byName: String }],
+}, opts);
+rescueCaseSchema.index({ tenantId: 1, status: 1, detectedAt: -1 });
+rescueCaseSchema.index({ tenantId: 1, studentId: 1, courseId: 1 });
 
 const settingSchema = new Schema({
   key: { type: String, unique: true, required: true },
@@ -513,5 +551,7 @@ export const M = {
   ToolPurchase: make("ToolPurchase", toolPurchaseSchema),
   Deck: make("Deck", deckSchema),
   Setting: make("Setting", settingSchema, false),
+  RescueRule: make("RescueRule", rescueRuleSchema),
+  RescueCase: make("RescueCase", rescueCaseSchema),
 };
 export { mongoose, models };

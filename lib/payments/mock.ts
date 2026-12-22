@@ -18,7 +18,7 @@ export const mockProvider: PaymentProvider = {
       provider: "mock",
       providerRef,
       status: "pending",
-      checkoutUrl: `/pay/mock/${providerRef}`,
+      checkoutUrl: null,
       clientData: { mode: cfg.mode, amount: input.amount.amount, currency: input.amount.currency },
       raw: { idempotencyKey: input.idempotencyKey, description: input.description },
     };

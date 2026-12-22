@@ -80,7 +80,7 @@ export async function publicCourse(ctx: Ctx, courseId: string) {
     const exams = await M.Exam.countDocuments({ courseId, published: true });
     return ok({
       course: {
-        id: c._id, title: c.title, subtitle: c.subtitle, price: c.price, grade: c.grade, subject: c.subject,
+        id: c._id, title: c.title, subtitle: c.subtitle, price: c.price, monthlyPrice: c.monthlyPrice || 0, grade: c.grade, subject: c.subject,
         chapters: (c.chapters ?? []).map((ch: any) => ({
           title: ch.title,
           units: (c.units ?? []).filter((u: any) => String(u.chapterId) === String(ch._id)).map((u: any) => ({
@@ -88,7 +88,14 @@ export async function publicCourse(ctx: Ctx, courseId: string) {
             lessons: (c.lessons ?? []).filter((l: any) => String(l.unitId) === String(u._id)).map((l: any) => ({ title: l.title, free: !!l.free, durationSec: l.durationSec })),
           })),
         })),
-        exams, freeLessons: (c.lessons ?? []).filter((l: any) => l.free).length,
+        exams,
+        freeLessons: (c.lessons ?? []).filter((l: any) => l.free).length,
+        // قايمة الدروس المسطّحة: الصفحة العامة بتحسب منها العدد لو مفيش أبواب
+        lessons: (c.lessons ?? []).map((l: any) => ({
+          id: String(l._id), title: l.title, free: !!l.free,
+          durationSec: l.durationSec || 0, unitId: l.unitId ? String(l.unitId) : null, kind: l.kind || null,
+        })),
+        lessonCount: (c.lessons ?? []).length,
       },
     });
   });

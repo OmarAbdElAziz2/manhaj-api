@@ -56,6 +56,10 @@ export async function createContest(ctx: Ctx) {
       points: Number(q.points) || 1,
     })).filter((q: any) => q.q && q.options.length >= 2);
     if (!qs.length) return err("QUESTIONS_REQUIRED", 400);
+    const dupC: any = await (M.Contest as any).findOne({
+      title: String(b.title).trim(), createdAt: { $gte: new Date(Date.now() - 60000) },
+    }).lean();
+    if (dupC) return err("CONTEST_DUPLICATE", 409, { hint: "المسابقة دي اتعملت بالفعل — استنى لحظة أو عدّل العنوان.", contestId: String(dupC._id) });
     const c = await M.Contest.create({
       title: String(b.title).trim(),
       description: b.description ?? "",
