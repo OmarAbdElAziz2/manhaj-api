@@ -416,33 +416,38 @@ export async function dedupeCertificates(ctx: Ctx) {
     if (!needRole(ctx, "platform_admin")) return err("FORBIDDEN", 403);
     const admin = { tenantId: null, userId: "system", role: "platform_admin" as const };
     const rows: any[] = await asAdmin(() => (M.Certificate as any).find({}).sort({ issuedAt: 1, _id: 1 }).lean()) as any[];
-    const keep = new Map<string, string>();
+    const keep: string[] = [];
     const drop: string[] = [];
-    // تجميع بالطالب الأول: الشهادات القديمة اتعملت من غير courseId، فلو الطالب عنده كورس واحد
-    // بنعتبر الشهادة اللي من غير كورس نفس الكورس — ونسيب الأقدم زي ما الطالب شافها
+    // القاعدة: نفس (الطالب + الكورس) = شهادة واحدة. لو فيه أكتر من واحدة، بنسيب اللي معاها courseId
+    // ونمسح اللي من غيره. الشهادة اللي لوحدها في كورسها مبتتمسحش أبدًا.
     const byStudent = new Map<string, any[]>();
     for (const c of rows) {
       const sk = `${String(c.tenantId)}:${String(c.studentId)}`;
       byStudent.set(sk, [...(byStudent.get(sk) || []), c]);
     }
     for (const [, list] of byStudent) {
-      const courseKeys = new Set(list.map((c) => String(c.courseId || c.courseTitle || "")));
-      const sameCourse = courseKeys.size <= 1 || list.some((c) => !c.courseId);
-      if (sameCourse) {
-        const oldest = list[0];
-        keep.set(`solo:${String(oldest._id)}`, String(oldest._id));
-        for (const c of list.slice(1)) drop.push(String(c._id));
-        continue;
-      }
-      const seen = new Set<string>();
+      // عنوان الكورس -> مفتاح الكورس، من الشهادات اللي معاها courseId
+      const titleKey = new Map<string, string>();
       for (const c of list) {
-        const key = String(c.courseId || c.courseTitle || "");
-        if (seen.has(key)) { drop.push(String(c._id)); continue; }
-        seen.add(key);
-        keep.set(key, String(c._id));
+        if (c.courseId && c.courseTitle) titleKey.set(String(c.courseTitle), `course:${String(c.courseId)}`);
+      }
+      const groups = new Map<string, any[]>();
+      for (const c of list) {
+        let key = c.courseId
+          ? `course:${String(c.courseId)}`
+          : (c.courseTitle && titleKey.get(String(c.courseTitle))) || `alone:${String(c._id)}`;
+        groups.set(key, [...(groups.get(key) || []), c]);
+      }
+      for (const [, g] of groups) {
+        if (g.length === 1) { keep.push(String(g[0]._id)); continue; }
+        // نحتفظ بواحدة معاها courseId (الأقدم بينهم)، والباقي يتمسح
+        const withCourse = g.filter((c) => !!c.courseId);
+        const keeper = withCourse.length ? withCourse[0] : g[0];
+        keep.push(String(keeper._id));
+        for (const c of g) if (String(c._id) !== String(keeper._id)) drop.push(String(c._id));
       }
     }
     if (drop.length) await asAdmin(() => (M.Certificate as any).deleteMany({ _id: { $in: drop } }));
-    return ok({ total: rows.length, kept: keep.size, deleted: drop.length });
+    return ok({ total: rows.length, kept: keep.length, deleted: drop.length });
   });
 }
