@@ -217,7 +217,18 @@ export async function authAction(action: string, ctx: Ctx) {
     return ok({ changed: true });
   }
 
-  if (action === "logout") { clearSessionCookie(); return ok({}); }
+  if (action === "logout") {
+    // الخروج لازم يلغي الجلسة على السيرفر كمان، مش يمسح الكوكي بس:
+    // التوكن (Bearer أو كوكي متنسخ) كان بيفضل شغال لحد ٧ أيام بعد الخروج.
+    const s = sessionFromCookies();
+    if (s?.jti) {
+      await runAs({ tenantId: s.tid, userId: s.uid, role: "platform_admin" }, () =>
+        (M.Session as any).updateOne({ jti: s.jti }, { $set: { revokedAt: new Date() } }));
+      sessionCache.delete(s.jti);
+    }
+    clearSessionCookie();
+    return ok({ loggedOut: true });
+  }
   if (action === "me") {
     const s = await requireUser();
     if (!s) return err("UNAUTHENTICATED", 401);
