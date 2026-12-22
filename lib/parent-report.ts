@@ -1,6 +1,7 @@
 import { M } from "./models";
 import { inTenant, ok, err, needRole, type Ctx } from "./api-core";
 import { computeMastery } from "./mastery";
+import { cleanupLegacyGlobalSettings } from "./rescue";
 
 /**
  * تقرير ولي الأمر الاستباقي — Proactive Parent Intelligence Report
@@ -45,6 +46,7 @@ async function childIds(ctx: Ctx): Promise<string[]> {
 }
 
 async function loadSettings() {
+  await cleanupLegacyGlobalSettings();
   const doc: any = await M.TenantSetting.findOne({ key: "parent.report" }).lean();
   const v = doc?.value || {};
   return {

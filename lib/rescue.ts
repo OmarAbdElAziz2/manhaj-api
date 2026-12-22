@@ -1,5 +1,6 @@
 import { M } from "./models";
 import { inTenant, ok, err, needRole, type Ctx } from "./api-core";
+import { runAs } from "./tenant";
 
 /**
  * نظام الإنقاذ المبكر — Early Intervention & Student Rescue System
@@ -9,6 +10,23 @@ import { inTenant, ok, err, needRole, type Ctx } from "./api-core";
  */
 
 const DAY = 864e5;
+/**
+ * تنظيف الإعدادات القديمة اللي اتخزنت بالغلط في المجموعة العامة (Setting).
+ * النسخة القديمة مكانتش مربوطة بأكاديمية، فمينفعش تتحوّل لأكاديمية معينة —
+ * بنحذفها مرة واحدة عشان مفيش أكاديمية تقراها، وكل أكاديمية تبدأ بإعداداتها الافتراضية.
+ */
+export async function cleanupLegacyGlobalSettings() {
+  const admin = { tenantId: null, userId: "system", role: "platform_admin" as const };
+  const keys = ["rescue.config", "rescue.lastScan", "parent.report"];
+  try {
+    await runAs(admin, async () => {
+      for (const key of keys) {
+        await (M.Setting as any).deleteOne({ key });
+      }
+    });
+  } catch {}
+}
+
 /** حفظ إعدادات الأكاديمية: تحديث لو موجود وإنشاء لو مش موجود (عشان tenantId بيتحدد عند الإنشاء) */
 async function saveTenantSetting(key: string, value: any) {
   const existing: any = await M.TenantSetting.findOne({ key }).select("_id").lean();
@@ -53,6 +71,7 @@ const ACTION_KINDS = [
 
 /** إعدادات الأكاديمية: قواعد التقييم + حدود المستويات (بتتحفظ في Setting) */
 async function loadConfig() {
+  await cleanupLegacyGlobalSettings();
   const doc: any = await M.TenantSetting.findOne({ key: "rescue.config" }).lean();
   const rules: any[] = Array.isArray(doc?.value?.rules) && doc.value.rules.length ? doc.value.rules : DEFAULT_RULES;
   const levels: any[] = Array.isArray(doc?.value?.levels) && doc.value.levels.length ? doc.value.levels : DEFAULT_LEVELS;
