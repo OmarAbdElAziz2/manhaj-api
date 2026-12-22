@@ -31,7 +31,7 @@ export async function studentsHub(ctx: Ctx) {
       M.Cohort.find({}).select("name color studentIds").lean(),
       M.ParentLink.find({}).select("studentId parentId").lean(),
       M.Parent.find({}).select("name phone").lean(),
-      M.Course.find({}).select("title").lean(),
+      M.Course.find({ archived: { $ne: true } }).select("title").lean(),
       // عشان «أنهِ كل الجلسات» محتاج معرّف المستخدم مش معرّف الطالب
       M.User.find({ studentId: { $ne: null } }).select("studentId").lean(),
     ]) as any[];
@@ -114,7 +114,8 @@ export async function createStudent(ctx: Ctx) {
     }
     const tenantRow: any = await M.Tenant.findById(ctx.user!.tenantId);
     const info = await planLimitsFor(tenantRow);
-    const used = await M.Student.countDocuments({});
+    // الطالب المسحوب/المؤرشف مش بياخد سعة من الباقة
+    const used = await M.Student.countDocuments({ archived: { $ne: true }, status: { $ne: "left" } });
     if (info.students > 0 && used >= info.students) {
       return err("PLAN_LIMIT_STUDENTS", 402, { limit: info.students, used, plan: info.planSlug, hint: limitMessage("students", info) });
     }
@@ -176,7 +177,7 @@ export async function studentProfile(ctx: Ctx, id?: string) {
     }
     if (ctx.method === "DELETE") {
       // مش بنمسح بيانات طالب: بنأرشفه
-      await M.Student.updateOne({ _id: sid }, { $set: { status: "left" } });
+      await M.Student.updateOne({ _id: sid }, { $set: { status: "left", archived: true, archivedAt: new Date() } }, { strict: false });
       return ok({ archived: true });
     }
 
@@ -186,7 +187,7 @@ export async function studentProfile(ctx: Ctx, id?: string) {
     const grades: any[] = await M.Grade.find({ studentId: sid }).lean() as any[];
     const notes: any[] = await M.StudentNote.find({ studentId: sid }).sort({ createdAt: -1 }).lean() as any[];
     const links: any[] = await M.ParentLink.find({ studentId: sid }).lean() as any[];
-    const courses: any[] = await M.Course.find({}).select("title price currency").lean() as any[];
+    const courses: any[] = await M.Course.find({ archived: { $ne: true } }).select("title price currency").lean() as any[];
     const courseById = new Map(courses.map((c) => [String(c._id), c]));
     const parents: any[] = await M.Parent.find({}).lean() as any[];
     const parentById = new Map(parents.map((p) => [String(p._id), p]));

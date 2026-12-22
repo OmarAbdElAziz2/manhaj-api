@@ -275,7 +275,8 @@ export async function createCourse(ctx: Ctx) {
     if (!needRole(ctx, "teacher")) return err("FORBIDDEN", 403);
     const tenant: any = await M.Tenant.findById(ctx.user!.tenantId);
     const info = await planLimitsFor(tenant);
-    const count = await M.Course.countDocuments({});
+    // الحد بيتحسب على الكورسات النشطة بس — المؤرشف مش شغل شغّال على الباقة
+    const count = await M.Course.countDocuments({ archived: { $ne: true } });
     if (info.courses > 0 && count >= info.courses) {
       return err("PLAN_LIMIT_COURSES", 402, { limit: info.courses, used: count, plan: info.planSlug, hint: limitMessage("courses", info) });
     }
@@ -330,6 +331,14 @@ export async function updateCourse(ctx: Ctx, id: string) {
     if (!isId(id)) return err("COURSE_NOT_FOUND_OR_FOREIGN", 404);
     const c: any = await M.Course.findById(id);
     if (!c) return err("COURSE_NOT_FOUND_OR_FOREIGN", 404);
+    // المؤرشف مايتعدلش — لازم يترجع الأول (restore) عشان التعديل يبقى بقرار واعي
+    if (c.archived && !(ctx.body && ctx.body.restore === true)) {
+      return err("COURSE_ARCHIVED", 409, { hint: "الكورس ده مؤرشف. رجّعه الأول (restore) وبعدين عدّله." });
+    }
+    if (c.archived && ctx.body && ctx.body.restore === true) {
+      c.archived = false;
+      (c as any).archivedAt = null;
+    }
     const b = ctx.body || {};
     const nums = ["price", "monthlyPrice", "discountPercent", "cap"];
     for (const k of nums) if (b[k] !== undefined) {
@@ -356,8 +365,12 @@ export async function updateCourse(ctx: Ctx, id: string) {
 export async function getCourse(ctx: Ctx, id: string) {
   return inTenant(ctx, async () => {
     if (!isId(id)) return err("COURSE_NOT_FOUND_OR_FOREIGN", 404);
-    const c = await M.Course.findById(id).lean();
+    const c: any = await M.Course.findById(id).lean();
     if (!c) return err("COURSE_NOT_FOUND_OR_FOREIGN", 404);
+    // الكورس المؤرشف خارج الخدمة: مايتقريش ولا يتعدل، إلا لو طُلب صراحةً للاسترجاع
+    if (c.archived && String(ctx.query.get("includeArchived") || "") !== "1") {
+      return err("COURSE_ARCHIVED", 404, { hint: "الكورس ده مؤرشف — رجّعه الأول لو عايز تفتحه." });
+    }
     const u = ctx.user!;
     if (u.role === "student" || u.role === "parent") {
       const sids = await myStudentIds(u);

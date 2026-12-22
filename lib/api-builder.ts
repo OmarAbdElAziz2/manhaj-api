@@ -228,8 +228,9 @@ export async function builderOp(ctx: Ctx, courseId: string) {
       }
       if (level === "course") {
         const tenant = await M.Tenant.findById(ctx.user!.tenantId).lean() as any;
-        const count = await M.Course.countDocuments({});
-        if (tenant && count >= tenant.limits.courses) return err("PLAN_LIMIT_COURSES", 402, { limit: tenant.limits.courses });
+        const count = await M.Course.countDocuments({ archived: { $ne: true } });
+        const cap = Number(tenant?.limits?.courses ?? 0);
+        if (cap > 0 && count >= cap) return err("PLAN_LIMIT_COURSES", 402, { limit: cap, used: count });
         const src = course.toObject();
         const chapters = (src.chapters || []).map((c: any) => ({ ...c, _id: newId() }));
         const chapterMap = new Map((src.chapters || []).map((c: any, i: number) => [String(c._id), chapters[i]._id]));
