@@ -53,7 +53,7 @@ export async function toolsCatalog(ctx: Ctx) {
       const purchase = bought[t.id] || null;
       const price = pricing[t.id] || null;
       return {
-        id: t.id, name: t.name, desc: t.desc, pack: t.pack,
+        id: t.id, name: t.name, nameEn: t.nameEn || t.name, desc: t.desc, descEn: t.descEn || t.desc, pack: t.pack,
         enabled: enabledByPlan || !!purchase,
         source: purchase ? "purchase" : resolved.features.find((f) => f.id === t.id)?.source || "default",
         purchase,
