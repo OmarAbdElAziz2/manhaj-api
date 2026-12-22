@@ -142,6 +142,8 @@ const attemptSchema = new Schema({
   answers: [{ qIndex: Number, value: Schema.Types.Mixed }],
   score: Number, maxScore: Number, gradedAt: Date, status: { type: String, default: "graded" },
   startedAt: Date, deadlineAt: Date, submittedAt: Date, late: { type: Boolean, default: false }, tabSwitches: { type: Number, default: 0 },
+  // ترتيب الأسئلة اللي الطالب شافها (فهارس في exam.questions) — عشان التصحيح يطابق
+  order: [Number],
 }, opts);
 attemptSchema.index({ tenantId: 1, examId: 1, studentId: 1 });
 

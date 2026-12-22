@@ -15,17 +15,27 @@ export async function startAttempt(ctx: Ctx, examId: string) {
     if (!exam || !exam.published) return err("EXAM_NOT_AVAILABLE", 404);
     const sid = await studentOf(ctx);
     const existing = await M.ExamAttempt.findOne({ examId, studentId: sid, submittedAt: null }).lean() as any;
+    // أسئلة الطالب من غير الإجابة الصح: التصحيح على السيرفر بس
+    const publicQuestions = (order?: number[]) => {
+      const idx = order || (exam.questions as any[]).map((_: any, i: number) => i);
+      return idx.map((i: number) => {
+        const q: any = (exam.questions as any[])[i] || {};
+        return { qIndex: i, type: q.type, text: q.text, choices: q.choices, points: q.points };
+      });
+    };
     if (existing) {
-      return ok({ attemptId: existing._id, deadlineAt: existing.deadlineAt, resumed: true, questions: exam.questions, version: exam.version });
+      const order = Array.isArray(existing.order) && existing.order.length ? existing.order : undefined;
+      return ok({ attemptId: existing._id, deadlineAt: existing.deadlineAt, resumed: true, questions: publicQuestions(order), version: exam.version });
     }
     const now = new Date();
+    const order = (exam.questions as any[]).map((_: any, i: number) => i);
+    if (exam.shuffle) for (let i = order.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; }
     const attempt = await M.ExamAttempt.create({
       examId, studentId: sid, examVersion: exam.version, answers: [], score: 0, maxScore: 0,
       startedAt: now, deadlineAt: new Date(now.getTime() + (exam.durationMin || 20) * 60000),
-      status: "in_progress", tabSwitches: 0,
+      status: "in_progress", tabSwitches: 0, order,
     });
-    const questions = exam.shuffle ? [...exam.questions].sort(() => Math.random() - 0.5) : exam.questions;
-    return ok({ attemptId: attempt._id, deadlineAt: attempt.deadlineAt, questions, version: exam.version, shuffle: !!exam.shuffle });
+    return ok({ attemptId: attempt._id, deadlineAt: attempt.deadlineAt, questions: publicQuestions(order), version: exam.version, shuffle: !!exam.shuffle });
   });
 }
 

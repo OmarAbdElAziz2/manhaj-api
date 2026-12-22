@@ -5,9 +5,19 @@ import { recordSale } from "./money";
 
 export async function listExams(ctx: Ctx) {
   return inTenant(ctx, async () => {
+    const u = ctx.user!;
     const courseId = ctx.query.get("courseId");
-    const exams = await M.Exam.find(courseId ? { courseId } : {}).lean();
+    const exams = await M.Exam.find(courseId ? { courseId } : {}).lean() as any[];
     const attempts = await M.ExamAttempt.find({}).lean();
+    // الطالب وولي الأمر مبيشوفوش الإجابات الصح ولا الأسئلة نفسها — بس بيانات الامتحان
+    if (u.role === "student" || u.role === "parent") {
+      const safe = exams.map((e) => ({
+        _id: e._id, courseId: e.courseId, scope: e.scope, scopeId: e.scopeId, title: e.title,
+        durationMin: e.durationMin, published: e.published, version: e.version, shuffle: e.shuffle,
+        questionCount: (e.questions || []).length,
+      }));
+      return ok({ exams: safe, attempts });
+    }
     return ok({ exams, attempts });
   });
 }
