@@ -298,6 +298,9 @@ export async function builderOp(ctx: Ctx, courseId: string) {
       return ok({ files });
     }
 
-    return err("UNKNOWN_OP", 400);
+    return err("UNKNOWN_OP", 400, {
+      hint: `op غير معروف: ${String(op)}. المتاح: updateCourse · publishCourse · addNode · updateLesson · updateUnit · updateChapter · reorder · moveNode · duplicate · deleteNode · attachToLesson · listAttachments`,
+      ops: ["updateCourse", "publishCourse", "addNode", "updateLesson", "updateUnit", "updateChapter", "reorder", "moveNode", "duplicate", "deleteNode", "attachToLesson", "listAttachments"],
+    });
   });
 }

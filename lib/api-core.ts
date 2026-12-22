@@ -482,7 +482,10 @@ export async function treeOp(ctx: Ctx, courseId: string) {
       if (!l) return err("ITEM_NOT_FOUND", 404);
       l.published = !!ctx.body.published; await c.save(); return ok({ course: c });
     }
-    return err("UNKNOWN_OP", 400);
+    return err("UNKNOWN_OP", 400, {
+      hint: `op غير معروف: ${String((ctx.body || {}).op)}. المتاح: add · rename · move · moveTo · delete · setContent · publishLesson`,
+      ops: ["add", "rename", "move", "moveTo", "delete", "setContent", "publishLesson"],
+    });
   });
 }
 
