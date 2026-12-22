@@ -151,7 +151,12 @@ async function handle(req: Request, method: string) {
       if (method === "POST") return await issueCertificate(ctx);
       return err("METHOD_NOT_ALLOWED", 405);
     }
-    if (a === "certificates" && b) return await certificateDetail(ctx, b);
+    if (a === "certificates" && b && !c) {
+      if (method === "GET") return await certificateDetail(ctx, b);
+      // الحذف مش مدعوم: الشهادة سجل مش بيتشال
+      return err("METHOD_NOT_ALLOWED", 405, { hint: "الشهادات مش بتتحذف — ده سجل دائم للطالب." });
+    }
+    if (a === "certificates" && b && c) return err("NOT_FOUND", 404);
     if (a === "public" && b === "verify") return await verifyCertificate(ctx);
     if (a === "home" && !b) return await teacherHome(ctx);
     if (a === "admin" && b === "home") return await adminHome(ctx);
@@ -220,7 +225,9 @@ async function handle(req: Request, method: string) {
     if (a === "courses" && b && c === "tree") return await treeOp(ctx, b);
     if (a === "courses" && b && c === "builder") return await builderOp(ctx, b);
     if (a === "courses" && b && c === "installments") return await createInstallments(ctx, b);
-    if (a === "courses" && b) return await getCourse(ctx, b);
+    if (a === "courses" && b && !c) return await getCourse(ctx, b);
+    if (a === "courses" && b && c === "lessons") return err("METHOD_NOT_ALLOWED", 405, { hint: "الدروس بتتضاف من باني الكورسات: POST /courses/<id>/builder." });
+    if (a === "courses" && b && c) return err("NOT_FOUND", 404);
     if (a === "exams" && !b) return method === "GET" ? await listExams(ctx) : await createExam(ctx);
     if (a === "exams" && b && c === "publish") return await publishExam(ctx, b);
     if (a === "exams" && b && c === "attempts") return await submitAttempt(ctx, b);

@@ -128,24 +128,34 @@ export async function watch(ctx: Ctx) {
       try { await M.WatchEvent.create({ studentId: user.studentId, lessonId, positionSec, watchedSec, completed: !!completed }); } catch {}
     }
     if (completed) {
-      const course = await M.Course.findOne({ "lessons._id": lessonId });
-      if (course) {
-        const lesson = (course.lessons as any).id(lessonId);
-        const unit = (course.units as any).id(lesson.unitId);
-        const enr = await M.Enrollment.findOne({ studentId: user.studentId, courseId: course._id });
-        if (enr) {
-          if (!enr.completedLessons.some((x: any) => String(x) === String(lessonId))) enr.completedLessons.push(lessonId);
-          const unitLessons = (course.lessons as any).filter((l: any) => String(l.unitId) === String(lesson.unitId));
-          const doneInUnit = unitLessons.filter((l: any) => enr.completedLessons.some((x: any) => String(x) === String(l._id))).length;
-          enr.progressPct = Math.round((enr.completedLessons.length / Math.max(1, course.lessons.length)) * 100);
-          await enr.save();
-          let issued = 0;
-          if (enr.progressPct >= 100) {
-            const { autoIssueForCourse } = await import("./certificates");
-            issued = await autoIssueForCourse(String(u.tenantId), String(user.studentId), String(course._id));
+      // تعليم الدرس كمكتمل: أي درس مش لازم يكسر التقدم — درس من غير وحدة (unitId) أو
+      // درس مش لاقي الكورس بيتخطى بهدوء بدل ما يرجّع 500
+      try {
+        const course: any = await M.Course.findOne({ "lessons._id": lessonId });
+        const lesson: any = course ? (course.lessons as any).id(lessonId) : null;
+        if (course && lesson) {
+          const unit: any = lesson.unitId ? (course.units as any).id(lesson.unitId) : null;
+          const enr: any = await M.Enrollment.findOne({ studentId: user.studentId, courseId: course._id });
+          if (enr) {
+            if (!Array.isArray(enr.completedLessons)) enr.completedLessons = [];
+            if (!enr.completedLessons.some((x: any) => String(x) === String(lessonId))) enr.completedLessons.push(lessonId);
+            const unitLessons = lesson.unitId
+              ? (course.lessons as any).filter((l: any) => String(l.unitId) === String(lesson.unitId))
+              : [lesson];
+            const doneInUnit = unitLessons.filter((l: any) => enr.completedLessons.some((x: any) => String(x) === String(l._id))).length;
+            enr.progressPct = Math.round((enr.completedLessons.length / Math.max(1, (course.lessons || []).length)) * 100);
+            await enr.save();
+            let issued = 0;
+            if (enr.progressPct >= 100) {
+              const { autoIssueForCourse } = await import("./certificates");
+              issued = await autoIssueForCourse(String(u.tenantId), String(user.studentId), String(course._id));
+            }
+            return ok({ progressPct: enr.progressPct, unitDone: doneInUnit, unitTotal: unitLessons.length, unit: unit?.title ?? null, certificatesIssued: issued });
           }
-          return ok({ progressPct: enr.progressPct, unitDone: doneInUnit, unitTotal: unitLessons.length, unit: unit?.title, certificatesIssued: issued });
         }
+      } catch (e) {
+        // المشاهدة اتسجلت فوق؛ التقدم مايتكسرش عشان خطأ في الحساب
+        return ok({ recorded: true, progressError: true });
       }
     }
     return ok({ recorded: true });
