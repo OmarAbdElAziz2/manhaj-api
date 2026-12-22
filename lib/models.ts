@@ -277,7 +277,20 @@ questionSchema.index({ tenantId: 1, subject: 1, grade: 1, difficulty: 1 });
 const couponSchema = new Schema({
   code: { type: String, unique: true },
   type: { type: String, enum: ["percent", "fixed"], default: "percent" },
-  value: Number, cap: Number, expiresAt: Date,
+  // قيمة الخصم إلزامية وأكبر من صفر — والنسبة مابتعديش ١٠٠٪
+  value: {
+    type: Number,
+    required: [true, "قيمة الخصم مطلوبة"],
+    validate: {
+      validator(this: any, v: number) {
+        if (!Number.isFinite(v) || v <= 0) return false;
+        if (String(this?.type || "percent") === "percent" && v > 100) return false;
+        return true;
+      },
+      message: "قيمة الخصم لازم تكون أكبر من صفر، والنسبة مابتعديش ١٠٠٪",
+    },
+  },
+  cap: Number, expiresAt: Date,
   usageLimit: { type: Number, default: 100 }, usedCount: { type: Number, default: 0 },
   scope: { type: String, enum: ["course", "all"], default: "all" },
   courseId: Schema.Types.ObjectId, active: { type: Boolean, default: true },

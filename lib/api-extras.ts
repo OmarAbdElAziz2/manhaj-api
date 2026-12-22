@@ -118,8 +118,41 @@ export async function coupons(ctx: Ctx) {
 export async function createCoupon(ctx: Ctx) {
   return inTenant(ctx, async () => {
     if (!needRole(ctx, "teacher")) return err("FORBIDDEN", 403);
-    const c = await M.Coupon.create({ ...ctx.body, usedCount: 0 });
-    return ok({ coupon: c }, 201);
+    const b = ctx.body || {};
+    const type = b.type === "fixed" ? "fixed" : "percent";
+    const rawValue = b.value ?? b.percent ?? b.amount ?? b.discount;
+    const value = Number(rawValue);
+    if (rawValue === undefined || rawValue === null || rawValue === "" || !Number.isFinite(value)) {
+      return err("COUPON_VALUE_REQUIRED", 400, { hint: "لازم تحدد قيمة الخصم — نسبة أو مبلغ." });
+    }
+    if (value <= 0) return err("COUPON_VALUE_INVALID", 400, { hint: "قيمة الخصم لازم تكون أكبر من صفر." });
+    if (type === "percent" && value > 100) return err("COUPON_PERCENT_TOO_HIGH", 400, { hint: "النسبة مابتعديش ١٠٠٪." });
+    if (type === "fixed" && b.cap !== undefined && b.cap !== null && Number(b.cap) < 0) {
+      return err("COUPON_CAP_INVALID", 400, { hint: "حد الخصم ميكونش بالسالب." });
+    }
+    const code = String(b.code || "").trim().toUpperCase();
+    if (!code) return err("COUPON_CODE_REQUIRED", 400, { hint: "اكتب كود الكوبون." });
+    const exists = await M.Coupon.findOne({ code }).lean();
+    if (exists) return err("COUPON_CODE_TAKEN", 409, { hint: "الكود ده مستخدم قبل كده — اختار كود تاني." });
+    try {
+      const c = await M.Coupon.create({
+        code,
+        type,
+        value,
+        cap: b.cap !== undefined && b.cap !== null && b.cap !== "" ? Math.max(0, Number(b.cap)) : undefined,
+        expiresAt: b.expiresAt ? new Date(b.expiresAt) : undefined,
+        usageLimit: b.usageLimit !== undefined && b.usageLimit !== "" ? Math.max(1, Number(b.usageLimit)) : 100,
+        scope: b.scope === "course" ? "course" : "all",
+        courseId: b.scope === "course" && b.courseId ? b.courseId : undefined,
+        active: b.active !== false,
+        usedCount: 0,
+      });
+      return ok({ coupon: c }, 201);
+    } catch (e: any) {
+      const msg = String(e?.message || "");
+      if (msg.includes("قيمة الخصم")) return err("COUPON_VALUE_INVALID", 400, { hint: "قيمة الخصم لازم تكون أكبر من صفر، والنسبة مابتعديش ١٠٠٪." });
+      return err("COUPON_CREATE_FAILED", 400, { hint: msg.slice(0, 200) });
+    }
   });
 }
 
@@ -132,6 +165,9 @@ export async function redeemCoupon(ctx: Ctx) {
     if (!course) return err("COURSE_NOT_FOUND", 404);
     const c = await M.Coupon.findOne({ code, active: true });
     if (!c) return err("COUPON_INVALID", 404);
+    // كوبون بقيمة خصم فاضية أو صفر = كوبون غير صالح (مش خصم صفر)
+    if (!Number.isFinite(Number(c.value)) || Number(c.value) <= 0) return err("COUPON_INVALID", 409, { hint: "الكوبون ده مش محدد له قيمة خصم — كلّم الأكاديمية." });
+    if (c.type === "percent" && Number(c.value) > 100) return err("COUPON_INVALID", 409);
     if (c.expiresAt && Date.now() > new Date(c.expiresAt).getTime()) return err("COUPON_EXPIRED", 409);
     if (c.usedCount >= c.usageLimit) return err("COUPON_LIMIT_REACHED", 409);
     if (c.scope === "course" && String(c.courseId) !== String(courseId)) return err("COUPON_WRONG_COURSE", 409);
