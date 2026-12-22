@@ -82,11 +82,20 @@ export async function getSubscription(ctx: Ctx) {
 export async function activatePlan(ctx: Ctx) {
   return inTenant(ctx, async () => {
     if (!needRole(ctx, "teacher")) return err("FORBIDDEN", 403);
-    const planId = String(ctx.body.plan || "free");
+    const raw = (ctx.body || {}).plan;
+    if (raw === undefined || raw === null || String(raw).trim() === "") {
+      return err("PLAN_REQUIRED", 400, { hint: "حدد الباقة المطلوبة — مفيش تفعيل من غير باقة." });
+    }
+    const planId = String(raw).trim();
     const plan = PLANS.find((p) => p.id === planId);
-    if (!plan) return err("PLAN_NOT_FOUND", 404);
+    if (!plan) return err("PLAN_NOT_FOUND", 400, { hint: "الباقة غير معروفة — راجع صفحة الباقات." });
     const t: any = await M.Tenant.findById(ctx.user!.tenantId);
     if (!t) return err("TENANT_NOT_FOUND", 404);
+    // مفيش تنزيل باقة إلا بطلب صريح
+    const current = String(t.plan || "trial");
+    if (plan.id === "free" && current !== "free" && current !== "trial" && ctx.body?.downgrade !== true) {
+      return err("PLAN_DOWNGRADE_NOT_EXPLICIT", 400, { hint: `أكاديميتك على باقة ${current}. التنزيل لازم يكون بطلب صريح (downgrade:true).` });
+    }
     const base = t.subscriptionEndsAt && new Date(t.subscriptionEndsAt).getTime() > Date.now()
       ? new Date(t.subscriptionEndsAt).getTime()
       : Date.now();
