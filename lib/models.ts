@@ -545,6 +545,7 @@ const rescueCaseSchema = new Schema({
   score: { type: Number, default: 0 },
   severity: { type: String, enum: ["watch", "declining", "urgent"], default: "watch" },
   reasons: [String],
+  reasonsEn: [String],
   signals: Schema.Types.Mixed,
   detectedAt: { type: Date, default: Date.now },
   lastScanAt: Date,

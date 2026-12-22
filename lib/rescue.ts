@@ -208,40 +208,42 @@ async function computeSignals() {
 function scoreStudent(sig: any, rules: any[]) {
   let score = 0;
   const reasons: string[] = [];
+  const reasonsEn: string[] = [];
   const fired: string[] = [];
   for (const r of rules) {
     if (r.enabled === false) continue;
     const p = r.params || {};
     let hit = false;
     let text = "";
+    let en = "";
     switch (r.key) {
       case "inactive_days":
         hit = num(sig.inactiveDays) >= num(p.days ?? 7);
-        if (hit) text = `مفيش دخول بقاله ${num(sig.inactiveDays)} يوم`;
+        if (hit) { text = `مفيش دخول بقاله ${num(sig.inactiveDays)} يوم`; en = `No sign-in for ${num(sig.inactiveDays)} days`; }
         break;
       case "missing_assignments":
         hit = num(sig.missingAssignments) >= num(p.count ?? 2);
-        if (hit) text = `عنده ${num(sig.missingAssignments)} واجب مش مسلّمه`;
+        if (hit) { text = `عنده ${num(sig.missingAssignments)} واجب مش مسلّمه`; en = `${num(sig.missingAssignments)} assignments not submitted`; }
         break;
       case "unattempted_exams":
         hit = num(sig.unattemptedExams) >= num(p.count ?? 1);
-        if (hit) text = `مدخلش ${num(sig.unattemptedExams)} امتحان`;
+        if (hit) { text = `مدخلش ${num(sig.unattemptedExams)} امتحان`; en = `Has not taken ${num(sig.unattemptedExams)} exam(s)`; }
         break;
       case "low_progress":
         hit = num(sig.coursesEnrolled) > 0 && num(sig.progressPct) < num(p.pct ?? 30);
-        if (hit) text = `نسبة إكماله ${num(sig.progressPct)}٪ بس`;
+        if (hit) { text = `نسبة إكماله ${num(sig.progressPct)}٪ بس`; en = `Course completion is only ${num(sig.progressPct)}%`; }
         break;
       case "grade_drop":
         hit = num(sig.gradeDrop) >= num(p.points ?? 10);
-        if (hit) text = `درجاته نزلت ${num(sig.gradeDrop)} نقطة`;
+        if (hit) { text = `درجاته نزلت ${num(sig.gradeDrop)} نقطة`; en = `Grades dropped by ${num(sig.gradeDrop)} points`; }
         break;
       case "repeated_fail":
         hit = num(sig.repeatedFail) >= num(p.times ?? 2);
-        if (hit) text = `رسب ${num(sig.repeatedFail)} مرات في نفس الامتحان`;
+        if (hit) { text = `رسب ${num(sig.repeatedFail)} مرات في نفس الامتحان`; en = `Failed the same exam ${num(sig.repeatedFail)} times`; }
         break;
       case "absence":
         hit = num(sig.absences) >= num(p.count ?? 3);
-        if (hit) text = `عنده ${num(sig.absences)} غياب/تأخير في آخر شهر`;
+        if (hit) { text = `عنده ${num(sig.absences)} غياب/تأخير في آخر شهر`; en = `${num(sig.absences)} absence(s)/late arrival(s) in the last month`; }
         break;
       default:
         break;
@@ -249,10 +251,11 @@ function scoreStudent(sig: any, rules: any[]) {
     if (hit) {
       score += num(r.weight);
       reasons.push(text || String(r.label || r.key));
+      reasonsEn.push(en || String(r.label || r.key));
       fired.push(String(r.key));
     }
   }
-  return { score, reasons, fired };
+  return { score, reasons, reasonsEn, fired };
 }
 
 async function tenantName() {
@@ -285,7 +288,7 @@ async function upsertCases(byStudent: Map<string, any>, rules: any[], levels: an
   const now = new Date();
 
   for (const [sid, s] of byStudent) {
-    const { score, reasons } = scoreStudent(s.signals, rules);
+    const { score, reasons, reasonsEn } = scoreStudent(s.signals, rules);
     const severity = severityFor(score, levels);
     const existing = openByStudent.get(sid);
 
@@ -304,7 +307,7 @@ async function upsertCases(byStudent: Map<string, any>, rules: any[], levels: an
       const history = changed
         ? [...(existing.history || []), { at: now, kind: "rescan", text: `إعادة فحص: الخطورة بقت «${SEVERITY_LABEL[severity] || severity}» (${score})`, byName: "النظام" }]
         : existing.history || [];
-      await M.RescueCase.updateOne({ _id: existing._id }, { $set: { score, severity, reasons, signals: s.signals, lastScanAt: now, history } });
+      await M.RescueCase.updateOne({ _id: existing._id }, { $set: { score, severity, reasons, reasonsEn, signals: s.signals, lastScanAt: now, history } });
       updated++;
       continue;
     }
@@ -319,6 +322,7 @@ async function upsertCases(byStudent: Map<string, any>, rules: any[], levels: an
       score,
       severity,
       reasons,
+      reasonsEn,
       signals: s.signals,
       detectedAt: now,
       lastScanAt: now,
