@@ -36,6 +36,7 @@ export async function recordVersion(
     before: any;
     after: any;
     summary?: string;
+    summaryEn?: string;
     op?: string;
   },
 ) {
@@ -51,6 +52,7 @@ export async function recordVersion(
       version,
       op: data.op || "update",
       summary: String(data.summary || "").slice(0, 400),
+      summaryEn: String(data.summaryEn || "").slice(0, 400),
       before: data.before ?? null,
       after: data.after ?? null,
       userId: ctx?.user?.userId || null,
@@ -318,6 +320,7 @@ export async function activityFeed(ctx: Ctx) {
         opLabel: OP_LABEL[v.op] || v.op,
         userName: v.userName,
         summary: v.summary,
+        summaryEn: v.summaryEn || "",
         version: v.version,
       })),
       ...actions.map((a: any) => ({

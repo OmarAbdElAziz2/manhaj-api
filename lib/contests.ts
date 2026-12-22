@@ -52,8 +52,8 @@ export async function createContest(ctx: Ctx) {
     const qs = (b.questions ?? []).map((q: any) => ({
       q: String(q.q ?? "").trim(),
       options: (q.options ?? []).map((o: any) => String(o)),
-      correct: Number(q.correct) || 0,
-      points: Number(q.points) || 1,
+      correct: Math.max(0, Math.min((q.options ?? []).length - 1, Number(q.correct) || 0)),
+      points: Math.max(0, Math.min(100, Number(q.points) || 1)),
     })).filter((q: any) => q.q && q.options.length >= 2);
     if (!qs.length) return err("QUESTIONS_REQUIRED", 400);
     const dupC: any = await (M.Contest as any).findOne({

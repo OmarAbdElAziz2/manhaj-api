@@ -29,6 +29,18 @@ export async function createAssignment(ctx: Ctx) {
   return inTenant(ctx, async () => {
     if (!needRole(ctx, "teacher")) return err("FORBIDDEN", 403);
     const { courseId, scope, scopeId, title, instructions, dueAt, maxMark } = ctx.body;
+    const cleanTitle = String(title || "").trim();
+    if (!cleanTitle) return err("TITLE_REQUIRED", 400, { fields: { title: "اكتب عنوان الواجب." }, hint: "عنوان الواجب مطلوب." });
+    if (cleanTitle.length > 150) return err("INVALID_INPUT", 400, { fields: { title: "العنوان أطول من ١٥٠ حرف." }, hint: "عنوان الواجب طويل أوي." });
+    let mark: any = maxMark ?? 10;
+    mark = Number(mark);
+    if (!Number.isFinite(mark) || mark < 0 || mark > 1000) return err("INVALID_INPUT", 400, { fields: { maxMark: "الدرجة لازم تكون رقم بين ٠ و١٠٠٠." }, hint: "درجة الواجب مش رقم صحيح." });
+    let due: any = null;
+    if (dueAt) {
+      const d = new Date(dueAt);
+      if (Number.isNaN(d.getTime())) return err("INVALID_INPUT", 400, { fields: { dueAt: "التاريخ مش صحيح." }, hint: "موعد التسليم مش تاريخ صحيح." });
+      due = d;
+    }
     const course = await M.Course.findById(courseId);
     if (!course) return err("COURSE_NOT_FOUND", 404);
     const valid = scope === "lesson"
@@ -40,12 +52,13 @@ export async function createAssignment(ctx: Ctx) {
       createdAt: { $gte: new Date(Date.now() - 60000) },
     }).lean();
     if (dupA) return err("ASSIGNMENT_DUPLICATE", 409, { hint: "الواجب ده اتضاف بالفعل — استنى لحظة أو عدّل العنوان.", assignmentId: String(dupA._id) });
-    const a = await M.Assignment.create({ courseId, scope, scopeId, title, instructions, dueAt: dueAt ? new Date(dueAt) : null, maxMark: maxMark ?? 10 });
+    const a = await M.Assignment.create({ courseId, scope, scopeId, title: cleanTitle, instructions: String(instructions || "").slice(0, 4000), dueAt: due, maxMark: mark });
     await recordVersion(ctx, {
       entityType: "assignment", entityId: a._id, courseId,
       before: null,
       after: { title: a.title, instructions: a.instructions, dueAt: a.dueAt, maxMark: a.maxMark },
       summary: `إنشاء واجب «${String(a.title || "")}»`,
+      summaryEn: `Assignment "${String(a.title || "")}" created`,
       op: "create",
     });
     return ok({ assignment: a }, 201);
@@ -117,6 +130,7 @@ export async function examFromBank(ctx: Ctx, examId: string) {
       before: { title: exam.title, questions: beforeQ, durationMin: exam.durationMin },
       after: { title: exam.title, questions: (exam.questions || []).map((q: any) => ({ type: q.type, text: q.text, choices: q.choices, answer: q.answer, points: q.points })), durationMin: exam.durationMin },
       summary: `إضافة ${picked.length} سؤال للامتحان «${String(exam.title || "")}»`,
+      summaryEn: `${picked.length} question(s) added to exam "${String(exam.title || "")}"`,
     });
     return ok({ exam, added: picked.length });
   });
