@@ -344,3 +344,54 @@ export async function classMastery(ctx: Ctx) {
     });
   });
 }
+
+/* ------------------------- وضع الإنترنت الضعيف ------------------------- */
+
+/** تفضيلات الطالب: وضع الإنترنت الضعيف وغيره */
+export async function myPrefs(ctx: Ctx) {
+  return inTenant(ctx, async () => {
+    const u: any = await M.User.findById(ctx.user!.userId).lean();
+    if (!u) return err("NOT_FOUND", 404);
+    if (ctx.method === "PATCH") {
+      const b = ctx.body || {};
+      const prefs = { ...(u.prefs || {}) };
+      if (b.lowBandwidth !== undefined) prefs.lowBandwidth = !!b.lowBandwidth;
+      if (b.videoQuality !== undefined && ["auto", "low", "medium", "high", "audio"].includes(String(b.videoQuality))) prefs.videoQuality = String(b.videoQuality);
+      if (b.autoplay !== undefined) prefs.autoplay = !!b.autoplay;
+      await M.User.updateOne({ _id: u._id }, { $set: { prefs } });
+      return ok({ prefs });
+    }
+    return ok({ prefs: u.prefs || {} });
+  });
+}
+
+/** حزمة تنزيل درس للاستخدام أوفلاين — بتحترم إذن المدرس في كل درس */
+export async function lessonOfflinePackage(ctx: Ctx, lessonId: string) {
+  return inTenant(ctx, async () => {
+    if (!isId(lessonId)) return err("NOT_FOUND", 404);
+    const courses: any[] = await M.Course.find({ "lessons._id": lessonId }).select("title lessons").lean() as any;
+    const course = courses[0];
+    if (!course) return err("NOT_FOUND", 404);
+    const lesson: any = (course.lessons || []).find((l: any) => String(l._id) === String(lessonId));
+    if (!lesson) return err("NOT_FOUND", 404);
+    if (lesson.allowDownload !== true) {
+      return err("DOWNLOAD_NOT_ALLOWED", 403, { hint: "المدرس مش مفعّل تنزيل الدرس ده." });
+    }
+    const attachments: any[] = await M.Attachment.find({ scope: "lesson", scopeId: lessonId }).select("title kind sizeMb").lean() as any;
+    return ok({
+      lesson: {
+        id: String(lesson._id),
+        title: lesson.title,
+        content: lesson.content || "",
+        summary: lesson.summary || "",
+        durationSec: lesson.durationSec || 0,
+        audioUrl: lesson.audioUrl || null,
+        videoKey: lesson.videoKey || null,
+      },
+      course: { id: String(course._id), title: course.title },
+      attachments,
+      allowed: true,
+      savedAt: new Date().toISOString(),
+    });
+  });
+}

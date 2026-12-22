@@ -536,7 +536,12 @@ export async function getLesson(ctx: Ctx, lessonId: string) {
       completed = (enr?.completedLessons ?? []).map(String);
     }
     return ok({
-      lesson: { id: String(lesson._id), title: lesson.title, durationSec: lesson.durationSec ?? 0, free: !!lesson.free, unitId: lesson.unitId ?? null },
+      lesson: {
+        id: String(lesson._id), title: lesson.title, durationSec: lesson.durationSec ?? 0,
+        free: !!lesson.free, unitId: lesson.unitId ?? null,
+        allowDownload: lesson.allowDownload === true, audioUrl: lesson.audioUrl || null,
+        content: lesson.content || "", summary: lesson.summary || "",
+      },
       course: { id: String(c._id), title: c.title, lessonsCount: (c.lessons ?? []).length },
       lessons: (c.lessons ?? []).filter((l: any) => l.published).map((l: any) => ({ id: String(l._id), title: l.title, durationSec: l.durationSec ?? 0, free: !!l.free })),
       completed,

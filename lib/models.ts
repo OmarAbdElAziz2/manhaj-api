@@ -51,6 +51,8 @@ const userSchema = new Schema({
   passwordHash: String, studentId: Schema.Types.ObjectId, parentId: Schema.Types.ObjectId, teamMemberId: Schema.Types.ObjectId,
   emailLower: { type: String, index: true },
   active: { type: Boolean, default: true },
+  // تفضيلات الطالب (وضع الإنترنت الضعيف وغيره)
+  prefs: { type: Schema.Types.Mixed, default: {} },
 }, opts);
 
 const courseSchema = new Schema({
@@ -70,6 +72,7 @@ const courseSchema = new Schema({
   units: [{ title: String, order: Number, chapterId: Schema.Types.ObjectId, drip: { type: String, default: "sequential" }, unlockAt: Date }],
   lessons: [{ title: String, order: Number, unitId: Schema.Types.ObjectId, kind: { type: String, default: "video" },
     durationSec: { type: Number, default: 0 }, published: { type: Boolean, default: false }, free: Boolean, videoKey: String, content: String,
+    allowDownload: { type: Boolean, default: false }, audioUrl: String,
     summary: String, completionRule: { type: String, default: "watch90" },
     checkpoints: [{ atSec: Number, question: String, choices: [String], answer: Number }] }],
 }, opts);

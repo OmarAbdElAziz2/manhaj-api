@@ -11,7 +11,7 @@ import { certTemplates, issueCertificates, certificatesList, verifyCertificate, 
 import { teacherHome, adminHome, health } from "@/lib/home";
 import { toolsCatalog, buyTool, adminToolPricing, adminToolPurchases, decksApi } from "@/lib/tools";
 import { rescueDashboard, rescueScan, rescueRules, rescueCase } from "@/lib/rescue";
-import { skillsApi, studentMastery, classMastery } from "@/lib/mastery";
+import { skillsApi, studentMastery, classMastery, myPrefs, lessonOfflinePackage } from "@/lib/mastery";
 import { versionsApi, restoreVersion, impactedStudents, activityFeed } from "@/lib/memory";
 import { parentProactiveReport, reportSettings } from "@/lib/parent-report";
 import { adminStats, adminTeachers as adminTeachersV2, adminTeacherDetail, adminDeleteTenant, adminAllStudents, adminUpdateUser, adminExportTenant, adminImportTenant, adminExportStudent, adminImportStudent } from "@/lib/admin-manage";
@@ -159,6 +159,8 @@ async function handle(req: Request, method: string) {
     if (a === "memory" && b === "versions" && c) return await versionsApi(ctx, c);
     if (a === "memory" && b === "impacted") return await impactedStudents(ctx);
     if (a === "memory" && b === "activity") return await activityFeed(ctx);
+    if (a === "me" && b === "prefs") return await myPrefs(ctx);
+    if (a === "lessons" && b && c === "offline") return await lessonOfflinePackage(ctx, b);
     if (a === "skills" && !b && method === "GET") return await skillsApi(ctx);
     if (a === "skills" && !b && (method === "POST" || method === "PUT")) return await skillsApi(ctx);
     if (a === "skills" && b && (method === "PATCH" || method === "DELETE")) return await skillsApi(ctx, b);

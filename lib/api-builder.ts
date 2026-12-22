@@ -13,7 +13,7 @@ const COURSE_FIELDS = [
 
 const LESSON_FIELDS = [
   "title", "kind", "durationSec", "published", "free", "videoKey", "content",
-  "completionRule", "summary", "order",
+  "completionRule", "summary", "order", "allowDownload", "audioUrl",
 ] as const;
 
 const str = (v: any) => (v === undefined || v === null ? undefined : String(v));
