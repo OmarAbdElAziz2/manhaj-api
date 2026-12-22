@@ -461,6 +461,32 @@ const toolPurchaseSchema = new Schema({
   startsAt: Date, expiresAt: Date, decidedAt: Date, note: String,
 }, opts);
 
+const skillSchema = new Schema({
+  kind: { type: String, enum: ["topic", "skill", "concept", "objective", "unit"], default: "topic" },
+  name: String,
+  parentId: { type: Schema.Types.ObjectId, ref: "Skill" },
+  courseId: { type: Schema.Types.ObjectId, ref: "Course" },
+  note: String,
+  sort: { type: Number, default: 100 },
+}, opts);
+
+/** ربط الدروس بالمهارات */
+const lessonSkillSchema = new Schema({
+  courseId: { type: Schema.Types.ObjectId, ref: "Course" },
+  lessonId: { type: Schema.Types.ObjectId },
+  skillIds: [Schema.Types.ObjectId],
+}, opts);
+lessonSkillSchema.index({ tenantId: 1, courseId: 1, lessonId: 1 }, { unique: true });
+
+/** ربط أسئلة الامتحان بالمهارات — منفصل عن الامتحان نفسه عشان تعديل التصنيف مايغيّرش امتحانات قديمة */
+const questionSkillSchema = new Schema({
+  examId: { type: Schema.Types.ObjectId, ref: "Exam" },
+  qIndex: Number,
+  skillIds: [Schema.Types.ObjectId],
+  difficulty: { type: String, enum: ["easy", "medium", "hard"], default: "medium" },
+}, opts);
+questionSkillSchema.index({ tenantId: 1, examId: 1, qIndex: 1 }, { unique: true });
+
 const rescueRuleSchema = new Schema({
   key: String,
   label: String,
@@ -551,6 +577,9 @@ export const M = {
   ToolPurchase: make("ToolPurchase", toolPurchaseSchema),
   Deck: make("Deck", deckSchema),
   Setting: make("Setting", settingSchema, false),
+  Skill: make("Skill", skillSchema),
+  LessonSkill: make("LessonSkill", lessonSkillSchema),
+  QuestionSkill: make("QuestionSkill", questionSkillSchema),
   RescueRule: make("RescueRule", rescueRuleSchema),
   RescueCase: make("RescueCase", rescueCaseSchema),
 };

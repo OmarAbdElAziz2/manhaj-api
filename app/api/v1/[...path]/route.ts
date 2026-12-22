@@ -11,6 +11,7 @@ import { certTemplates, issueCertificates, certificatesList, verifyCertificate, 
 import { teacherHome, adminHome, health } from "@/lib/home";
 import { toolsCatalog, buyTool, adminToolPricing, adminToolPurchases, decksApi } from "@/lib/tools";
 import { rescueDashboard, rescueScan, rescueRules, rescueCase } from "@/lib/rescue";
+import { skillsApi, studentMastery, classMastery } from "@/lib/mastery";
 import { adminStats, adminTeachers as adminTeachersV2, adminTeacherDetail, adminDeleteTenant, adminAllStudents, adminUpdateUser, adminExportTenant, adminImportTenant, adminExportStudent, adminImportStudent } from "@/lib/admin-manage";
 import { studentsHub, createStudent, studentProfile, studentNotes, studentParent, bulkStudents, cohortsApi, attendanceApi, gradesApi, parentsHub } from "@/lib/students2";
 import { groups, createGroup, addMembers, issueCertificate, certificates, schedule, addSlot, checkSlot, referrals, createReferral, redeemReferral } from "@/lib/api-teaching";
@@ -149,6 +150,11 @@ async function handle(req: Request, method: string) {
     if (a === "admin" && b === "home") return await adminHome(ctx);
     if (a === "decks" && !b) return await decksApi(ctx);
     if (a === "decks" && b) return await decksApi(ctx, b);
+    if (a === "skills" && !b && method === "GET") return await skillsApi(ctx);
+    if (a === "skills" && !b && (method === "POST" || method === "PUT")) return await skillsApi(ctx);
+    if (a === "skills" && b && (method === "PATCH" || method === "DELETE")) return await skillsApi(ctx, b);
+    if (a === "mastery" && b === "class") return await classMastery(ctx);
+    if (a === "mastery" && b) return await studentMastery(ctx, b);
     if (a === "rescue" && !b && method === "GET") return await rescueDashboard(ctx);
     if (a === "rescue" && b === "scan" && method === "POST") return await rescueScan(ctx);
     if (a === "rescue" && b === "rules") return await rescueRules(ctx);
