@@ -318,5 +318,6 @@ async function handle(req: Request, method: string) {
 export const GET = async (req: Request) => cors(req, await handle(req, "GET"));
 export const POST = async (req: Request) => cors(req, await handle(req, "POST"));
 export const PATCH = async (req: Request) => cors(req, await handle(req, "PATCH"));
+export const PUT = async (req: Request) => cors(req, await handle(req, "PUT"));
 export const DELETE = async (req: Request) => cors(req, await handle(req, "DELETE"));
 export const OPTIONS = async (req: Request) => cors(req, new Response(null, { status: 204 }));
