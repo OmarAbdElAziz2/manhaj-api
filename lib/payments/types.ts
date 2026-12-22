@@ -21,7 +21,8 @@ export type IntentKind =
   | "plan"            // اشتراك الأكاديمية في باقة
   | "tool"            // أداة مدفوعة (سعر + مدة)
   | "wallet_topup"    // شحن محفظة
-  | "installment";    // قسط
+  | "installment"     // قسط
+  | "booking";        // حجز فردي
 
 export type CreateIntentInput = {
   tenantId: string;

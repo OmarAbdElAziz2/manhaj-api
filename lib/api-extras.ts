@@ -1,7 +1,8 @@
 import { M } from "./models";
-import { inTenant, ok, err, needRole, type Ctx } from "./api-core";
+import { inTenant, ok, err, needRole, isId, type Ctx } from "./api-core";
 import { recordVersion } from "./memory";
 import { recordSale } from "./money";
+import { createIntent } from "./api-payments";
 
 const studentOf = async (ctx: Ctx) => {
   const u = await M.User.findById(ctx.user!.userId).lean() as any;
@@ -108,7 +109,30 @@ export async function questions(ctx: Ctx) {
 export async function addQuestion(ctx: Ctx) {
   return inTenant(ctx, async () => {
     if (!needRole(ctx, "teacher")) return err("FORBIDDEN", 403);
-    const q = await M.Question.create({ ...ctx.body, source: ctx.body.source ?? "manual" });
+    const b = ctx.body || {};
+    const text = String(b.text || "").trim();
+    if (text.length < 3) return err("INVALID_INPUT", 400, { fields: { text: "اكتب نص السؤال." }, hint: "نص السؤال مطلوب." });
+    if (text.length > 2000) return err("INVALID_INPUT", 400, { fields: { text: "نص السؤال أطول من ٢٠٠٠ حرف." }, hint: "قصّر نص السؤال." });
+    const type = ["mcq", "tf", "essay"].includes(String(b.type)) ? String(b.type) : "mcq";
+    const choices = type === "mcq" ? (Array.isArray(b.choices) ? b.choices.map((c: any) => String(c).trim().slice(0, 300)).filter(Boolean).slice(0, 8) : []) : [];
+    if (type === "mcq" && choices.length < 2) return err("INVALID_INPUT", 400, { fields: { choices: "السؤال محتاج اختيارين على الأقل." }, hint: "زوّد اختيارات السؤال." });
+    const answer = Number(b.answer);
+    if (type === "mcq" && (!Number.isInteger(answer) || answer < 0 || answer >= choices.length)) {
+      return err("INVALID_INPUT", 400, { fields: { answer: "حدد الاختيار الصح." }, hint: "الإجابة الصح لازم تكون من الاختيارات." });
+    }
+    const points = b.points === undefined || b.points === "" ? 1 : Number(b.points);
+    if (!Number.isFinite(points) || points <= 0 || points > 100) return err("INVALID_INPUT", 400, { fields: { points: "الدرجة بين ١ و١٠٠." }, hint: "درجة السؤال مش مضبوطة." });
+    const q = await M.Question.create({
+      text: text.slice(0, 2000), type, choices, answer: Number.isFinite(answer) ? answer : 0, points,
+      courseId: isId(b.courseId) ? b.courseId : undefined,
+      lessonId: isId(b.lessonId) ? b.lessonId : undefined,
+      unitId: isId(b.unitId) ? b.unitId : undefined,
+      subject: b.subject !== undefined ? String(b.subject).trim().slice(0, 60) : undefined,
+      grade: b.grade !== undefined ? String(b.grade).trim().slice(0, 60) : undefined,
+      difficulty: b.difficulty !== undefined ? String(b.difficulty).slice(0, 20) : undefined,
+      tags: Array.isArray(b.tags) ? b.tags.map((x: any) => String(x).trim().slice(0, 30)).filter(Boolean).slice(0, 10) : [],
+      source: b.source !== undefined ? String(b.source).slice(0, 40) : "manual",
+    });
     return ok({ question: q }, 201);
   });
 }
@@ -238,20 +262,39 @@ export async function createInstallments(ctx: Ctx, courseId: string) {
 
 export async function payInstallment(ctx: Ctx, enrollmentId: string) {
   return inTenant(ctx, async () => {
-    const enr = await M.Enrollment.findById(enrollmentId);
-    if (!enr) return err("NOT_FOUND", 404);
+    if (!isId(enrollmentId)) return err("NOT_FOUND", 404);
     const u = ctx.user!;
-    const sid = u.role === "student" ? await studentOf(ctx) : ctx.body.studentId;
-    if (u.role === "student" && String(enr.studentId) !== String(sid)) return err("FORBIDDEN", 403);
-    const next = enr.installments.find((i: any) => i.status === "due");
+    const enr: any = await M.Enrollment.findById(enrollmentId);
+    if (!enr) return err("NOT_FOUND", 404);
+    const sid = await studentOf(ctx);
+    const isOwner = u.role === "student" && String(enr.studentId) === String(sid);
+    if (!isOwner && !needRole(ctx, "teacher")) return err("FORBIDDEN", 403);
+    const parts: any[] = enr.installments || [];
+    const next = parts.find((i: any) => i.status === "due");
     if (!next) return err("ALL_PAID", 409);
-    next.status = "paid"; next.paidAt = new Date();
-    enr.paidTotal = (enr.paidTotal || 0) + next.amount;
-    enr.paid = enr.installments.every((i: any) => i.status === "paid");
-    await enr.save();
-    await M.Payment.create({ studentId: enr.studentId, courseId: enr.courseId, amount: next.amount, method: "instapay", status: "paid", reference: `INST-${next.n}`, idempotencyKey: `inst-${enr._id}-${next.n}` });
-    await M.Invoice.create({ studentId: enr.studentId, title: `قسط ${next.n} من ${enr.installments.length}`, amount: next.amount, status: "paid" });
-    await recordSale(ctx.user!.tenantId!, enr._id, next.amount, `قسط ${next.n}`);
-    return ok({ enrollment: enr, paidPart: next.n, fullyPaid: enr.paid });
+    const amount = Number(next.amount || 0);
+    if (!(amount > 0)) return err("AMOUNT_INVALID", 400, { hint: "قيمة القسط مش مضبوطة — كلّم الأكاديمية." });
+
+    // القسط مايتعلّمش مدفوع هنا: بنفتح نية دفع، والتفعيل بيحصل من الـwebhook الموقّع بس
+    const intentCtx: Ctx = {
+      ...ctx,
+      body: {
+        kind: "installment",
+        amount,
+        refId: String(enr._id),
+        description: `قسط ${next.n} من ${parts.length}`,
+        idempotencyKey: String((ctx.body && ctx.body.idempotencyKey) || `inst-${enr._id}-${next.n}`),
+        metadata: { installmentN: Number(next.n), enrollmentId: String(enr._id) },
+      },
+    };
+    const res = await createIntent(intentCtx);
+    const payload: any = await res.clone().json().catch(() => ({}));
+    if (!payload?.ok) return Response.json(payload, { status: res.status });
+    return ok({
+      intent: payload.intent,
+      checkoutUrl: payload.checkoutUrl || null,
+      installment: { n: next.n, amount },
+      remaining: parts.filter((i: any) => i.status === "due").length - 1,
+    }, res.status === 201 ? 201 : 200);
   });
 }

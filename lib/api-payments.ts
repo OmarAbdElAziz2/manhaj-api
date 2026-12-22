@@ -129,6 +129,7 @@ const KIND_LABEL: Record<string, string> = {
   tool: "أداة مدفوعة",
   wallet_topup: "شحن المحفظة",
   installment: "قسط",
+  booking: "حجز فردي",
 };
 
 async function couponDiscount(tenantId: any, code: string, amountPiastres: number, courseId: any) {
@@ -149,7 +150,7 @@ export async function createIntent(ctx: Ctx) {
     // مفيش نية دفع من غير أكاديمية: بيمنع نوايا يتيمة (tenantId = null) بعدين تفشل عند التفعيل
     if (!u.tenantId) return err("TENANT_REQUIRED", 400, { hint: "سجّل دخولك من حساب الأكاديمية الأول." });
     const b = ctx.body || {};
-    const kind = (["course", "course_monthly", "plan", "tool", "wallet_topup", "installment"].includes(b.kind) ? b.kind : "course") as IntentKind;
+    const kind = (["course", "course_monthly", "plan", "tool", "wallet_topup", "installment", "booking"].includes(b.kind) ? b.kind : "course") as IntentKind;
 
     // المفتاح إلزامي: نفس العملية مايتعملش مرتين
     const idem = String(b.idempotencyKey || "").trim();
@@ -189,7 +190,7 @@ export async function createIntent(ctx: Ctx) {
       refId = plan._id;
       planSlug = slug;
       planCycle = cycle;
-    } else if (kind === "wallet_topup" || kind === "installment" || kind === "tool") {
+    } else if (kind === "wallet_topup" || kind === "installment" || kind === "tool" || kind === "booking") {
       amountPiastres = toPiastres(Number(b.amount) || 0);
       if (amountPiastres <= 0) return err("AMOUNT_INVALID", 400);
       refId = isId(b.refId) ? b.refId : null;
@@ -206,6 +207,25 @@ export async function createIntent(ctx: Ctx) {
       discount = res.discount || 0;
       couponCode = String(b.couponCode).toUpperCase();
     }
+    // الإحالة بتتخصم زي الكوبون، واستخدامها بيتسجل بعد الدفع بس
+    let referralCode: string | undefined;
+    if (b.referralCode) {
+      const rr: any = await (M.Referral as any).findOne({ code: String(b.referralCode).toUpperCase(), active: true }).lean();
+      if (!rr) return err("REFERRAL_INVALID", 400, { hint: "كود الإحالة مش موجود أو مقفول." });
+      const me: any = u.role === "student" ? await (M.User as any).findById(u.userId).lean() : null;
+      const mySid = me?.studentId ? String(me.studentId) : null;
+      const used: any[] = rr.usedBy || [];
+      if (mySid && used.some((x) => String(x) === mySid)) return err("REFERRAL_ALREADY_USED", 409, { hint: "استخدمت كود الإحالة ده قبل كده." });
+      if (mySid && rr.ownerStudentId && String(rr.ownerStudentId) === mySid) return err("REFERRAL_SELF", 409, { hint: "ماينفعش تستخدم إحالتك." });
+      if (used.length >= Number(rr.limit || 50)) return err("REFERRAL_LIMIT", 409, { hint: "كود الإحالة وصل حده." });
+      if (rr.courseId && refId && String(rr.courseId) !== String(refId)) return err("REFERRAL_WRONG_COURSE", 400, { hint: "كود الإحالة لكورس تاني." });
+      const off = rr.kind === "percent"
+        ? Math.round(amountPiastres * (Number(rr.value || 0) / 100))
+        : toPiastres(Number(rr.value || 0));
+      discount += Math.max(0, Math.min(off, amountPiastres));
+      referralCode = String(b.referralCode).toUpperCase();
+    }
+
     const payable = Math.max(0, amountPiastres - discount);
 
     const doc = await loadSettings();
@@ -225,7 +245,7 @@ export async function createIntent(ctx: Ctx) {
       status: "pending", provider: provider.id,
       idempotencyKey: idem, description,
       couponCode, discountPiastres: discount,
-      metadata: { ...(b.metadata || {}), ...(kind === "plan" ? { cycle: planCycle, planSlug } : {}) },
+      metadata: { ...(b.metadata || {}), ...(referralCode ? { referralCode } : {}), ...(kind === "plan" ? { cycle: planCycle, planSlug } : {}) },
     });
 
     try {
@@ -284,6 +304,31 @@ async function fulfill(intent: any) {
     await (M.Tenant as any).findByIdAndUpdate(intent.tenantId, {
       $set: { plan, status: "active", subscriptionEndsAt: ends, subscribedAt: new Date() },
     });
+  } else if (kind === "installment") {
+    // القسط بيتعلّم مدفوع هنا بس — بعد webhook موقّع، مش بمجرد ما الطالب يطلب
+    const enr: any = intent.refId ? await runAs({ tenantId: intent.tenantId, userId: "system", role: "platform_admin" } as any,
+      () => (M.Enrollment as any).findById(intent.refId)) : null;
+    if (!enr) return;
+    const n = Number((intent.metadata || {}).installmentN || 0);
+    const parts: any[] = enr.installments || [];
+    const part = parts.find((i: any) => Number(i.n) === n) || parts.find((i: any) => i.status === "due");
+    if (part && part.status !== "paid") {
+      part.status = "paid";
+      part.paidAt = new Date();
+      enr.paidTotal = Math.round(((enr.paidTotal || 0) + Number(part.amount || 0)) * 100) / 100;
+      enr.paid = parts.every((i: any) => i.status === "paid");
+      await runAs({ tenantId: intent.tenantId, userId: "system", role: "platform_admin" } as any, () => enr.save());
+    }
+  } else if (kind === "booking") {
+    const bid = intent.refId || (intent.metadata || {}).bookingId;
+    const booking: any = bid ? await runAs({ tenantId: intent.tenantId, userId: "system", role: "platform_admin" } as any,
+      () => (M.Booking as any).findById(bid)) : null;
+    if (booking && booking.status !== "paid") {
+      booking.status = "paid";
+      booking.paidAt = new Date();
+      booking.intentId = intent._id;
+      await runAs({ tenantId: intent.tenantId, userId: "system", role: "platform_admin" } as any, () => booking.save());
+    }
   } else if (kind === "wallet_topup") {
     await (M.LedgerEntry as any).create({
       tenantId: intent.tenantId, type: "topup", amount: intent.amountPiastres,
@@ -313,6 +358,23 @@ async function fulfill(intent: any) {
       });
     }
   } catch {}
+  const refCode = (intent.metadata || {}).referralCode;
+  if (refCode) {
+    const rr: any = await runAs({ tenantId: intent.tenantId, userId: "system", role: "platform_admin" } as any,
+      () => (M.Referral as any).findOne({ code: refCode }).lean());
+    const sid = intent.studentId || null;
+    if (rr && sid && !(rr.usedBy || []).some((x: any) => String(x) === String(sid))) {
+      await runAs({ tenantId: intent.tenantId, userId: "system", role: "platform_admin" } as any,
+        () => (M.Referral as any).updateOne({ _id: rr._id }, { $push: { usedBy: sid } }));
+      if (rr.ownerStudentId && rr.kind === "credit") {
+        await runAs({ tenantId: intent.tenantId, userId: "system", role: "platform_admin" } as any,
+          () => (M.LedgerEntry as any).create({
+            tenantId: intent.tenantId, type: "adjustment", amount: toPiastres(Number(rr.value || 0)),
+            refKind: "referral", refId: rr._id, note: `رصيد إحالة ${refCode}`,
+          }));
+      }
+    }
+  }
   if (intent.couponCode) {
     await (M.Coupon as any).updateOne({ code: intent.couponCode, tenantId: intent.tenantId }, { $inc: { usedCount: 1 } });
   }

@@ -3,6 +3,7 @@ import { M } from "./models";
 import { inTenant, ok, err, needRole, openSession, type Ctx } from "./api-core";
 import { hashPassword } from "./auth";
 import { runAs } from "./tenant";
+import { badDate, badNum, badEmail, needText, optText, firstIssue, invalid } from "./validate";
 
 const isId = (v: any) => /^[a-f\d]{24}$/i.test(String(v || ""));
 const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -38,8 +39,20 @@ export async function listCodes(ctx: Ctx) {
 export async function createCode(ctx: Ctx) {
   return inTenant(ctx, async () => {
     if (!needRole(ctx, "teacher")) return err("FORBIDDEN", 403);
-    const b = ctx.body;
+    const b = ctx.body || {};
+
+    // التحقق قبل أي كتابة: العنوان والتاريخ والحد والكورسات
+    const issue = firstIssue([
+      optText(b.label, "label", "عنوان الكود", 80),
+      badDate(b.expiresAt, "expiresAt", "تاريخ الانتهاء", { future: true }),
+      badNum(b.usageCap, "usageCap", "حد الاستخدام", { min: 0, max: 100000, integer: true }),
+    ]);
+    if (issue) return err("INVALID_INPUT", 400, invalid(issue));
+
     let code = normalize(b.code);
+    if (code && (code.length < 4 || code.length > 20)) {
+      return err("INVALID_CODE", 400, { fields: { code: "الكود بين ٤ و٢٠ حرف/رقم." }, hint: "طول الكود مش مناسب." });
+    }
     if (!code) {
       for (let i = 0; i < 6; i++) {
         const candidate = makeCode(8);
@@ -53,8 +66,14 @@ export async function createCode(ctx: Ctx) {
       M.AccessCode.findOne({ code }).lean());
     if (exists) return err("CODE_DUPLICATE", 409, { hint: "الكود ده مستخدم بالفعل — اختار كود تاني.", code });
     const scope = b.scope === "courses" ? "courses" : "all";
-    const courseIds = scope === "courses" && Array.isArray(b.courseIds) ? b.courseIds.filter(isId) : [];
+    const courseIds = scope === "courses" && Array.isArray(b.courseIds) ? b.courseIds.filter(isId).map(String) : [];
     if (scope === "courses" && !courseIds.length) return err("COURSE_REQUIRED", 400);
+    if (courseIds.length) {
+      const found = await M.Course.find({ _id: { $in: courseIds } }).select("_id").lean() as any[];
+      if (found.length !== new Set(courseIds).size) {
+        return err("COURSE_NOT_FOUND", 400, { fields: { courseIds: "فيه كورس مش موجود." }, hint: "الكورس المختار مش موجود في أكاديميتك." });
+      }
+    }
     // منع الدبل سبميت: نفس العنوان ونفس النطاق خلال دقيقة = كود واحد
     const dupCode: any = await (M.AccessCode as any).findOne({
       label: String(b.label || ""), scope, createdBy: ctx.user!.userId,
@@ -63,11 +82,11 @@ export async function createCode(ctx: Ctx) {
     if (dupCode) return err("CODE_DUPLICATE", 409, { hint: "الكود ده اتولد بالفعل — استخدمه أو غيّر العنوان.", code: dupCode.code });
     const rec = await M.AccessCode.create({
       code,
-      label: String(b.label || ""),
+      label: String(b.label || "").trim().slice(0, 80),
       scope,
       courseIds,
       expiresAt: b.expiresAt ? new Date(b.expiresAt) : null,
-      usageCap: Number(b.usageCap) > 0 ? Number(b.usageCap) : 0,
+      usageCap: Number(b.usageCap) > 0 ? Math.floor(Number(b.usageCap)) : 0,
       usedCount: 0,
       active: true,
       createdBy: ctx.user!.userId,
@@ -82,13 +101,28 @@ export async function updateCode(ctx: Ctx, id: string) {
     if (!isId(id)) return err("NOT_FOUND", 404);
     const rec: any = await M.AccessCode.findById(id);
     if (!rec) return err("NOT_FOUND", 404);
-    const b = ctx.body;
-    if (b.label !== undefined) rec.label = String(b.label);
+    const b = ctx.body || {};
+    const issue = firstIssue([
+      optText(b.label, "label", "عنوان الكود", 80),
+      badDate(b.expiresAt, "expiresAt", "تاريخ الانتهاء"),
+      badNum(b.usageCap, "usageCap", "حد الاستخدام", { min: 0, max: 100000, integer: true }),
+    ]);
+    if (issue) return err("INVALID_INPUT", 400, invalid(issue));
+    if (b.label !== undefined) rec.label = String(b.label).trim().slice(0, 80);
     if (b.active !== undefined) rec.active = !!b.active;
     if (b.expiresAt !== undefined) rec.expiresAt = b.expiresAt ? new Date(b.expiresAt) : null;
-    if (b.usageCap !== undefined) rec.usageCap = Number(b.usageCap) > 0 ? Number(b.usageCap) : 0;
+    if (b.usageCap !== undefined) rec.usageCap = Number(b.usageCap) > 0 ? Math.floor(Number(b.usageCap)) : 0;
     if (b.scope !== undefined) rec.scope = b.scope === "courses" ? "courses" : "all";
-    if (b.courseIds !== undefined && Array.isArray(b.courseIds)) rec.courseIds = b.courseIds.filter(isId);
+    if (b.courseIds !== undefined && Array.isArray(b.courseIds)) {
+      const ids = b.courseIds.filter(isId).map(String);
+      if (ids.length) {
+        const found = await M.Course.find({ _id: { $in: ids } }).select("_id").lean() as any[];
+        if (found.length !== new Set(ids).size) {
+          return err("COURSE_NOT_FOUND", 400, { fields: { courseIds: "فيه كورس مش موجود." }, hint: "الكورس المختار مش موجود في أكاديميتك." });
+        }
+      }
+      rec.courseIds = ids;
+    }
     await rec.save();
     return ok({ code: rec });
   });
@@ -108,6 +142,10 @@ export async function deleteCode(ctx: Ctx, id: string) {
 export async function redeemCode(ctx: Ctx) {
   const code = normalize(ctx.body.code);
   if (!code) return err("CODE_REQUIRED", 400);
+  const emailIssue = badEmail(ctx.body.email);
+  if (emailIssue) return err("INVALID_INPUT", 400, invalid(emailIssue));
+  const nameIssue = optText(ctx.body.name, "name", "الاسم", 80);
+  if (nameIssue) return err("INVALID_INPUT", 400, invalid(nameIssue));
   const found: any = await runAs({ tenantId: null, userId: "redeem", role: "platform_admin" }, () =>
     M.AccessCode.findOne({ code }).lean());
   if (!found) return err("CODE_INVALID", 404);
@@ -120,15 +158,23 @@ export async function redeemCode(ctx: Ctx) {
     M.Tenant.findById(tenantId).lean());
   if (!tenant) return err("TENANT_NOT_FOUND", 404);
 
-  const name = String(ctx.body.name || "").trim() || `طالب ${code.slice(0, 4)}`;
-  const email = ctx.body.email ? String(ctx.body.email).trim().toLowerCase() : null;
+  const name = (String(ctx.body.name || "").trim() || `طالب ${code.slice(0, 4)}`).slice(0, 80);
+  const email = ctx.body.email ? String(ctx.body.email).trim().toLowerCase().slice(0, 160) : null;
 
   return runAs({ tenantId, userId: "redeem", role: "platform_admin" }, async () => {
-    // لو الطالب رجّع بنفس الإيميل، بنستخدم حسابه بدل ما نعمل واحد جديد
+    // الإيميل لو مربوط بحساب موجود (مدرس أو طالب) ماينفعش نفتح بيه جلسة من الكود:
+    // ده كان بيدّي جلسة على حساب حد تاني وبيلغي جلساته. الحل: يدخل بحسابه.
     let user: any = null;
-    if (email) user = await M.User.findOne({ tenantId, email });
+    if (email) {
+      const taken: any = await M.User.findOne({ tenantId, email }).lean();
+      if (taken) {
+        return err("EMAIL_TAKEN", 409, {
+          fields: { email: "الإيميل ده مربوط بحساب موجود." },
+          hint: "الإيميل ده عنده حساب بالفعل — سجّل دخولك بيه، أو استخدم كود دخول من غير إيميل.",
+        });
+      }
+    }
     let student: any = null;
-    if (user?.studentId) student = await M.Student.findById(user.studentId);
     if (!student) {
       student = await M.Student.create({ tenantId, name, email: email || undefined, paid: true });
     }
@@ -158,8 +204,6 @@ export async function redeemCode(ctx: Ctx) {
       enrolled++;
     }
 
-    found.usedCount = (found.usedCount || 0) + 1;
-    found.lastUsedAt = new Date();
     await runAs({ tenantId, userId: "redeem", role: "platform_admin" }, async () => {
       await M.AccessCode.updateOne({ _id: found._id }, { $inc: { usedCount: 1 }, $set: { lastUsedAt: new Date() } });
     });

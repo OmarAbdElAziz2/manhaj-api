@@ -3,6 +3,7 @@ import { M } from "./models";
 import { inTenant, ok, err, needRole, type Ctx } from "./api-core";
 import { hashPassword } from "./auth";
 import { resolveFeatures, featureOffResponse } from "./features";
+import { badEmail, badPhone, needText, optText, firstIssue, invalid } from "./validate";
 
 const oid = (s?: string) => (s && /^[a-f0-9]{24}$/i.test(s) ? s : null);
 const today = () => new Date().toISOString().slice(0, 10);
@@ -88,15 +89,24 @@ export async function createStudent(ctx: Ctx) {
   return inTenant(ctx, async () => {
     if (!isTeacher(ctx)) return err("FORBIDDEN", 403);
     const b = ctx.body || {};
-    const name = String(b.name || "").trim();
+    const issue = firstIssue([
+      needText(b.name, "name", "اسم الطالب", 2, 80),
+      badEmail(b.email),
+      badPhone(b.phone, "phone", "الموبايل"),
+      optText(b.grade, "grade", "الصف", 40),
+      optText(b.guardianName, "guardianName", "اسم ولي الأمر", 80),
+      badPhone(b.guardianPhone, "guardianPhone", "موبايل ولي الأمر"),
+    ]);
+    if (issue) return err("INVALID_INPUT", 400, invalid(issue));
+    const name = String(b.name || "").trim().slice(0, 80);
     if (!name) return err("NAME_REQUIRED", 400);
-    const email = String(b.email || "").trim().toLowerCase();
+    const email = String(b.email || "").trim().toLowerCase().slice(0, 160);
     const password = String(b.password || "");
+    if (password && password.length < 6) return err("INVALID_INPUT", 400, { fields: { password: "الباسورد ٦ حروف على الأقل." }, hint: "الباسورد قصير." });
     let userId: string | null = null;
     if (email) {
       const dupe: any = await M.User.findOne({ email }).lean();
       if (dupe) return err("EMAIL_TAKEN", 409, { hint: "الإيميل ده مستخدم بالفعل — استخدم إيميل تاني أو اربطه بولي أمر." });
-      if (password && password.length < 6) return err("INVALID_INPUT", 400, { hint: "الباسورد ٦ حروف على الأقل." });
     }
     const tenantRow: any = await M.Tenant.findById(ctx.user!.tenantId);
     const info = await planLimitsFor(tenantRow);
@@ -134,12 +144,29 @@ export async function studentProfile(ctx: Ctx, id?: string) {
 
     if (ctx.method === "PATCH") {
       const b = ctx.body || {};
+      const issue = firstIssue([
+        b.name !== undefined ? needText(b.name, "name", "اسم الطالب", 2, 80) : null,
+        badEmail(b.email),
+        badEmail(b.guardianEmail),
+        badPhone(b.phone, "phone", "الموبايل"),
+        badPhone(b.guardianPhone, "guardianPhone", "موبايل ولي الأمر"),
+        optText(b.grade, "grade", "الصف", 40),
+        optText(b.guardianName, "guardianName", "اسم ولي الأمر", 80),
+        b.status !== undefined && !["active", "paused", "left"].includes(String(b.status))
+          ? { field: "status", message: "الحالة لازم تكون active أو paused أو left.", hint: "حالة الطالب مش معروفة." } : null,
+      ]);
+      if (issue) return err("INVALID_INPUT", 400, invalid(issue));
+      if (b.email !== undefined && String(b.email).trim()) {
+        const email = String(b.email).trim().toLowerCase();
+        const clash: any = await M.User.findOne({ email, studentId: { $ne: student._id } }).lean();
+        if (clash) return err("EMAIL_TAKEN", 409, { fields: { email: "الإيميل ده مستخدم." }, hint: "الإيميل ده مربوط بحساب تاني — استخدم إيميل مختلف." });
+      }
       const patch: any = {};
       for (const k of ["name", "phone", "email", "grade", "guardianName", "guardianPhone", "guardianEmail", "status"]) {
-        if (b[k] !== undefined) patch[k] = String(b[k]);
+        if (b[k] !== undefined) patch[k] = String(b[k]).trim().slice(0, k === "email" || k === "guardianEmail" ? 160 : 80);
       }
       if (Array.isArray(b.cohortIds)) patch.cohortIds = b.cohortIds.map(String).filter(oid);
-      if (Array.isArray(b.tags)) patch.tags = b.tags.map(String);
+      if (Array.isArray(b.tags)) patch.tags = b.tags.map((t: any) => String(t).trim().slice(0, 30)).filter(Boolean).slice(0, 20);
       await M.Student.updateOne({ _id: sid }, { $set: patch });
       return ok({ updated: true });
     }
@@ -311,6 +338,7 @@ export async function bulkStudents(ctx: Ctx) {
     }
     if (action === "message") {
       if (!value.trim()) return err("EMPTY_MESSAGE", 400);
+      if (value.length > 2000) return err("INVALID_INPUT", 400, { fields: { value: "الرسالة أطول من ٢٠٠٠ حرف." }, hint: "قصّر الرسالة شوية." });
       for (const s of ids) {
         const note: any = await M.StudentNote.create({
           studentId: s, body: value, kind: "note", authorId: ctx.user!.userId, authorName: "رسالة جماعية",

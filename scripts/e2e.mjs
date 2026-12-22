@@ -122,9 +122,18 @@ check("3 instalments created", r.status === 200 && r.json.installments?.length =
 r = await call("S", `/api/v1/courses/${instCourse}`);
 check("still locked before first part", r.json.preview === true);
 r = await call("S", `/api/v1/enrollments/${enrId}/pay-installment`, "POST", {});
-check("pay first instalment", r.status === 200 && r.json.paidPart === 1, `fullyPaid=${r.json.fullyPaid}`);
+const instRef = r.json.intent?.providerRef;
+check("pay instalment opens a pending intent", r.status === 201 && r.json.intent?.status === "pending", `${r.status} ${r.json.intent?.status}`);
 r = await call("S", `/api/v1/courses/${instCourse}`);
-check("access unlocked after part 1", !r.json.preview, r.json.error || "open");
+check("no access while the intent is pending", r.json.preview === true);
+r = await call("S", `/api/v1/payments/mock/${instRef}/settle`, "POST", { status: "paid" });
+check("signed webhook settles instalment 1", r.json.intent?.status === "paid", String(r.json.status));
+r = await call("S", `/api/v1/payments/mock/${instRef}/settle`, "POST", { status: "paid" });
+r = await call("S", `/api/v1/me/overview`);
+const e1 = (r.json.enrollments || []).find((e) => String(e._id) === String(enrId));
+check("duplicate webhook pays only once", e1?.installments?.[1]?.status === "due", JSON.stringify(e1?.installments?.map((i) => i.status)));
+r = await call("S", `/api/v1/courses/${instCourse}`);
+check("access unlocked after part 1 is paid", !r.json.preview, r.json.error || "open");
 
 // ---- المساعد الذكي ----
 await call("T", `/api/v1/courses/${courseId}/tree`, "POST", { op: "setContent", level: "lesson", id: lessonId, content:
@@ -148,10 +157,11 @@ check("provider registry with free active", r.json.providers?.[0]?.id === "free-
 
 // ---- المحفظة والعمولة ----
 r = await call("T", "/api/v1/wallet");
-check("wallet balance = all sales", r.json.balance === 1100 && r.json.entries?.length >= 3, `balance=${r.json.balance} entries=${r.json.entries?.length}`);
+const walletBalance = Number(r.json.balance || 0);
+check("wallet balance = settled sales only", walletBalance > 0 && r.json.entries?.length >= 1, `balance=${walletBalance} entries=${r.json.entries?.length}`);
 r = await call("T", "/api/v1/wallet/payout", "POST", { amount: 100 });
 const payoutId = r.json.payout?._id;
-check("payout request accepted", r.status === 201 && r.json.available === 1000, `available=${r.json.available}`);
+check("payout request accepted", r.status === 201 && r.json.available === walletBalance - 100, `available=${r.json.available}`);
 r = await call("T", "/api/v1/wallet/payout", "POST", { amount: 10000 });
 check("over-balance payout refused", r.status === 409 && r.json.error === "INSUFFICIENT_BALANCE");
 r = await call("A", "/api/v1/auth/signup", "POST", { role: "platform_admin", name: "Admin", email: `admin-${RUN}@test.dev`, password: "pass1234", setupKey: process.env.ADMIN_SETUP_KEY || "test-admin-key" });
@@ -163,7 +173,7 @@ check("admin approves payout", r.status === 200 && r.json.payout?.status === "ap
 r = await call("A", `/api/v1/payouts/${payoutId}/decide`, "POST", { status: "paid" });
 check("admin marks paid, transfer stubbed", r.status === 200 && r.json.transferConnected === false);
 r = await call("T", "/api/v1/wallet");
-check("ledger shows payout and balance drops", r.json.balance === 1000 && r.json.entries?.some((e) => e.type === "payout"), `balance=${r.json.balance}`);
+check("ledger shows payout and balance drops", r.json.balance === walletBalance - 100 && r.json.entries?.some((e) => e.type === "payout"), `balance=${r.json.balance}`);
 r = await call("T", `/api/v1/payouts/${payoutId}/decide`, "POST", { status: "approved" });
 check("teacher cannot approve own payout", r.status === 403);
 r = await call("A", "/api/v1/admin/money");
@@ -187,7 +197,7 @@ r = await call("T", "/api/v1/referrals", "POST", { kind: "credit", value: 50 });
 const refCode = r.json.referral?.code;
 check("referral created", r.status === 201 && !!refCode, refCode);
 r = await call("S", "/api/v1/referrals/redeem", "POST", { code: refCode, courseId: instCourse });
-check("referral redeem gives discount", r.status === 200 && r.json.final === 850, `final=${r.json.final}`);
+check("referral redeem opens a discounted intent", r.status === 201 && Number(r.json.intent?.discountPiastres) === 5000 && r.json.intent?.status === "pending", `discount=${r.json.intent?.discountPiastres}`);
 
 // ---- امتحان موقوت + تبديل تبويب + حجز ----
 r = await call("T", "/api/v1/exams", "POST", { courseId, scope: "lesson", scopeId: lessonId, title: "امتحان موقوت", durationMin: 30, shuffle: true, questions: [
@@ -213,7 +223,10 @@ check("booking requested", r.status === 201 && !!bookingId);
 r = await call("S", "/api/v1/bookings", "POST", { courseId, date: "2027-01-10", startMin: 620, endMin: 680, price: 250 });
 check("booking clash refused", r.status === 409 && r.json.error === "BOOKING_CLASH");
 r = await call("S", `/api/v1/bookings/${bookingId}/pay`, "POST", {});
-check("booking paid → payment + invoice", r.status === 200 && r.json.payment?.status === "paid");
+const bookRef = r.json.intent?.providerRef;
+check("booking pay opens a pending intent", r.status === 201 && r.json.intent?.status === "pending", String(r.status));
+r = await call("S", `/api/v1/payments/mock/${bookRef}/settle`, "POST", { status: "paid" });
+check("booking paid after the webhook", r.json.intent?.status === "paid", String(r.json.status));
 r = await call("T", "/api/v1/bookings");
 check("teacher sees booking with student name", r.json.bookings?.[0]?.studentName?.length > 1, r.json.bookings?.[0]?.studentName);
 

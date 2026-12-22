@@ -1,5 +1,6 @@
 import { M } from "./models";
-import { inTenant, ok, err, needRole, type Ctx } from "./api-core";
+import { inTenant, ok, err, needRole, isId, type Ctx } from "./api-core";
+import { createIntent } from "./api-payments";
 
 const studentOf = async (ctx: Ctx) => {
   const u = await M.User.findById(ctx.user!.userId).lean() as any;
@@ -101,12 +102,34 @@ export async function createBooking(ctx: Ctx) {
 
 export async function payBooking(ctx: Ctx, id: string) {
   return inTenant(ctx, async () => {
-    const b = await M.Booking.findById(id);
+    if (!isId(id)) return err("NOT_FOUND", 404);
+    const b: any = await M.Booking.findById(id);
     if (!b) return err("NOT_FOUND", 404);
+    const u = ctx.user!;
+    const sid = await studentOf(ctx);
+    const isOwner = u.role === "student" && String(b.studentId) === String(sid);
+    // صاحب الحجز أو المدرس بس — مفيش دفع حجز حد تاني بالمعرّف
+    if (!isOwner && !needRole(ctx, "teacher")) return err("FORBIDDEN", 403);
     if (b.status === "paid") return ok({ already: true });
-    b.status = "paid"; await b.save();
-    const payment = await M.Payment.create({ studentId: b.studentId, courseId: b.courseId, amount: b.price, method: "card", status: "paid", reference: `BOOK-${b._id}`, idempotencyKey: `book-${b._id}` });
-    await M.Invoice.create({ studentId: b.studentId, title: `حجز فردي ${b.date}`, amount: b.price, status: "paid" });
-    return ok({ booking: b, payment });
+    if (b.status === "cancelled") return err("BOOKING_CANCELLED", 409);
+    const amount = Number(b.price || 0);
+    if (!(amount > 0)) return err("AMOUNT_INVALID", 400, { hint: "الحجز من غير سعر — مفيش حاجة تتدفع." });
+
+    // الحجز مايتعلّمش مدفوع هنا: نية دفع، والتفعيل من الـwebhook الموقّع
+    const intentCtx: Ctx = {
+      ...ctx,
+      body: {
+        kind: "booking",
+        amount,
+        refId: String(b._id),
+        description: `حجز فردي ${b.date}`,
+        idempotencyKey: String((ctx.body && ctx.body.idempotencyKey) || `book-${b._id}`),
+        metadata: { bookingId: String(b._id) },
+      },
+    };
+    const res = await createIntent(intentCtx);
+    const payload: any = await res.clone().json().catch(() => ({}));
+    if (!payload?.ok) return Response.json(payload, { status: res.status });
+    return ok({ intent: payload.intent, checkoutUrl: payload.checkoutUrl || null, booking: { _id: String(b._id), price: amount } }, res.status === 201 ? 201 : 200);
   });
 }

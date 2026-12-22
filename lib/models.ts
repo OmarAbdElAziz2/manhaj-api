@@ -175,7 +175,7 @@ const voucherSchema = new Schema({
 /* ===== منظومة الدفع: نوايا الدفع، أحداث الـwebhook، المرتجعات، إعدادات الدفع ===== */
 const paymentIntentSchema = new Schema({
   tenantId: { type: Schema.Types.ObjectId, ref: "Tenant", index: true },
-  kind: { type: String, enum: ["course", "course_monthly", "plan", "tool", "wallet_topup", "installment"], default: "course" },
+  kind: { type: String, enum: ["course", "course_monthly", "plan", "tool", "wallet_topup", "installment", "booking"], default: "course" },
   refId: Schema.Types.ObjectId,
   studentId: Schema.Types.ObjectId,
   amountPiastres: Number, currency: { type: String, default: "EGP" },
@@ -391,6 +391,7 @@ const bookingSchema = new Schema({
   courseId: Schema.Types.ObjectId, studentId: Schema.Types.ObjectId, teacherNote: String,
   date: String, startMin: Number, endMin: Number, price: Number,
   status: { type: String, enum: ["requested", "confirmed", "paid", "cancelled"], default: "requested" },
+  paidAt: Date, intentId: Schema.Types.ObjectId,
 }, opts);
 
 const sessionSchema = new Schema({

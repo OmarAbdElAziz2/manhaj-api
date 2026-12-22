@@ -202,7 +202,11 @@ export async function setUsageCap(ctx: Ctx) {
   return inTenant(ctx, async () => {
     if (!needRole(ctx, "platform_admin", "teacher")) return err("FORBIDDEN", 403);
     const month = new Date().toISOString().slice(0, 7);
-    const usage = await M.Usage.findOneAndUpdate({ month }, { $set: { capQuestions: Number(ctx.body.cap) || 2000 } }, { upsert: true, new: true });
+    const cap = Number(ctx.body?.cap);
+    if (!Number.isFinite(cap) || cap < 0 || cap > 1_000_000) {
+      return err("INVALID_INPUT", 400, { fields: { cap: "الحد بين ٠ و١٠٠٠٠٠٠ سؤال." }, hint: "حد الأسئلة مش مضبوط." });
+    }
+    const usage = await M.Usage.findOneAndUpdate({ month }, { $set: { capQuestions: Math.floor(cap) } }, { upsert: true, new: true });
     return ok({ usage });
   });
 }

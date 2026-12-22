@@ -1,5 +1,7 @@
 import { M } from "./models";
-import { inTenant, ok, err, needRole, type Ctx } from "./api-core";
+import { inTenant, ok, err, needRole, isId, type Ctx } from "./api-core";
+import { createIntent } from "./api-payments";
+import { badNum, firstIssue, invalid } from "./validate";
 import { toPiastres, toEgp } from "./money";
 
 const studentOf = async (ctx: Ctx) => {
@@ -19,7 +21,17 @@ export async function groups(ctx: Ctx) {
 export async function createGroup(ctx: Ctx) {
   return inTenant(ctx, async () => {
     if (!needRole(ctx, "teacher")) return err("FORBIDDEN", 403);
-    const g = await M.Group.create({ ...ctx.body, studentIds: ctx.body.studentIds ?? [] });
+    const b = ctx.body || {};
+    if (!String(b.name || "").trim()) return err("INVALID_INPUT", 400, { fields: { name: "اكتب اسم المجموعة." }, hint: "اسم المجموعة مطلوب." });
+    if (String(b.name).trim().length > 80) return err("INVALID_INPUT", 400, { fields: { name: "الاسم أطول من ٨٠ حرف." }, hint: "اسم المجموعة طويل." });
+    const g = await M.Group.create({
+      name: String(b.name).trim().slice(0, 80),
+      note: b.note !== undefined ? String(b.note).slice(0, 500) : undefined,
+      color: b.color !== undefined ? String(b.color).slice(0, 20) : undefined,
+      courseId: isId(b.courseId) ? b.courseId : undefined,
+      kind: b.kind === "course" ? "course" : "cohort",
+      studentIds: Array.isArray(b.studentIds) ? b.studentIds.filter(isId) : [],
+    });
     return ok({ group: g }, 201);
   });
 }
@@ -112,9 +124,31 @@ export async function referrals(ctx: Ctx) {
 export async function createReferral(ctx: Ctx) {
   return inTenant(ctx, async () => {
     const u = ctx.user!;
+    const b = ctx.body || {};
+    const kind = b.kind === "percent" ? "percent" : "credit";
+    const issue = firstIssue([
+      badNum(b.value, "value", "قيمة الإحالة", { min: 1, max: kind === "percent" ? 100 : 100000 }),
+      badNum(b.limit, "limit", "حد الاستخدام", { min: 1, max: 10000, integer: true }),
+    ]);
+    if (issue) return err("INVALID_INPUT", 400, invalid(issue));
+    if (b.courseId !== undefined && b.courseId !== null && b.courseId !== "" && !isId(b.courseId)) {
+      return err("COURSE_REQUIRED", 400, { fields: { courseId: "الكورس مش صحيح." }, hint: "اختار كورس صحيح أو سيبها للكل." });
+    }
+    if (isId(b.courseId)) {
+      const course = await M.Course.findById(b.courseId).lean();
+      if (!course) return err("COURSE_NOT_FOUND", 404, { hint: "الكورس ده مش موجود في أكاديميتك." });
+    }
+    const owner = u.role === "student" ? await studentOf(ctx) : (isId(b.ownerStudentId) ? b.ownerStudentId : null);
+    if (u.role !== "student" && b.ownerStudentId && !isId(b.ownerStudentId)) {
+      return err("INVALID_INPUT", 400, { fields: { ownerStudentId: "الطالب مش صحيح." }, hint: "اختار طالب صحيح لصاحب الإحالة." });
+    }
     const code = `REF-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
-    const owner = u.role === "student" ? await studentOf(ctx) : ctx.body.ownerStudentId;
-    const r = await M.Referral.create({ code, ownerStudentId: owner, kind: ctx.body.kind ?? "credit", value: Number(ctx.body.value) || 50, courseId: ctx.body.courseId, limit: Number(ctx.body.limit) || 50 });
+    const r = await M.Referral.create({
+      code, ownerStudentId: owner, kind,
+      value: Number(b.value) || 50,
+      courseId: isId(b.courseId) ? b.courseId : undefined,
+      limit: Number(b.limit) || 50,
+    });
     return ok({ referral: r }, 201);
   });
 }
@@ -123,24 +157,23 @@ export async function createReferral(ctx: Ctx) {
 export async function redeemReferral(ctx: Ctx) {
   return inTenant(ctx, async () => {
     if (!needRole(ctx, "student")) return err("FORBIDDEN", 403);
-    const { code, courseId } = ctx.body;
-    const sid = await studentOf(ctx);
-    const r = await M.Referral.findOne({ code, active: true });
-    if (!r) return err("REFERRAL_INVALID", 404);
-    if (r.usedBy.some((x: any) => String(x) === String(sid))) return err("REFERRAL_ALREADY_USED", 409);
-    if (r.usedBy.length >= r.limit) return err("REFERRAL_LIMIT", 409);
-    if (r.ownerStudentId && String(r.ownerStudentId) === String(sid)) return err("REFERRAL_SELF", 409);
-    const course = await M.Course.findById(courseId);
-    if (!course) return err("COURSE_NOT_FOUND", 404);
-    const discountPiastres = r.kind === "percent" ? Math.round(course.price * 100 * (r.value / 100)) : toPiastres(r.value);
-    const finalPiastres = Math.max(0, toPiastres(course.price) - discountPiastres);
-    r.usedBy.push(sid); await r.save();
-    const payment = await M.Payment.create({ studentId: sid, courseId, amount: toEgp(finalPiastres), method: "voucher", status: "paid", reference: `REF-${code}`, idempotencyKey: `ref-${code}-${sid}` });
-    await M.Invoice.create({ studentId: sid, title: `اشتراك بإحالة ${code}`, amount: toEgp(finalPiastres), status: "paid" });
-    await M.Enrollment.findOneAndUpdate({ studentId: sid, courseId }, { $set: { paid: true }, $setOnInsert: { progressPct: 0, completedLessons: [] } }, { upsert: true });
-    if (r.ownerStudentId && r.kind === "credit") {
-      await M.LedgerEntry.create({ tenantId: ctx.user!.tenantId!, type: "adjustment", amount: -toPiastres(r.value), refKind: "referral", refId: r._id, note: `رصيد إحالة ${code} (خصم للطالب الجديد)` });
-    }
-    return ok({ discount: toEgp(discountPiastres), final: toEgp(finalPiastres), payment });
+    const { code, courseId } = ctx.body || {};
+    if (!String(code || "").trim()) return err("CODE_REQUIRED", 400, { fields: { code: "اكتب كود الإحالة." }, hint: "كود الإحالة مطلوب." });
+    if (!isId(courseId)) return err("COURSE_REQUIRED", 400, { fields: { courseId: "اختار الكورس." }, hint: "الإحالة بتتطبق على كورس." });
+    // الإحالة بتخصم من سعر الكورس وبتتفعّل بعد الدفع — مش بتفتح الكورس مجانًا
+    const intentCtx: Ctx = {
+      ...ctx,
+      body: {
+        kind: "course",
+        courseId,
+        referralCode: String(code).trim().toUpperCase(),
+        description: `اشتراك بإحالة ${String(code).trim().toUpperCase()}`,
+        idempotencyKey: String((ctx.body && ctx.body.idempotencyKey) || `ref-${String(code).toUpperCase()}-${courseId}`),
+      },
+    };
+    const res = await createIntent(intentCtx);
+    const payload: any = await res.clone().json().catch(() => ({}));
+    if (!payload?.ok) return Response.json(payload, { status: res.status });
+    return ok({ intent: payload.intent, checkoutUrl: payload.checkoutUrl || null }, res.status === 201 ? 201 : 200);
   });
 }
