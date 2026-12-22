@@ -70,10 +70,15 @@ export async function health(ctx: Ctx) {
   const started = Date.now();
   let db = false;
   try {
-    const { connect } = await import("./db");
+    const { connect, dbStats } = await import("./db");
+    const tConnect = Date.now();
     await connect();
+    const connectMs = Date.now() - tConnect;
+    const tQuery = Date.now();
     await (M.Tenant as any).findOne({}).select("_id").lean();
+    var queryMs = Date.now() - tQuery;
+    var stats = dbStats();
     db = true;
   } catch {}
-  return ok({ ok: true, db, ms: Date.now() - started, at: new Date().toISOString() });
+  return ok({ ok: true, db, ms: Date.now() - started, connectMs: (typeof connectMs !== "undefined" ? connectMs : null), queryMs: (typeof queryMs !== "undefined" ? queryMs : null), dbStats: (typeof stats !== "undefined" ? stats : null), at: new Date().toISOString() });
 }
