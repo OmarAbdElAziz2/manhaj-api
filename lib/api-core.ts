@@ -28,12 +28,29 @@ export async function openSession(uid: string, tid: string | null, role: any, ua
   return token;
 }
 
+/**
+ * كاش قصير لفحص الجلسة: كل رحلة للداتابيز ~١٨٠مث، وفحص الجلسة كان بيدفعها في كل طلب.
+ * ١٠ ثواني بتشيل الرحلة من أغلب الطلبات، والإلغاء بيظهر خلال ١٠ ثواني كحد أقصى.
+ */
+const SESSION_TTL_MS = 10_000;
+const SESSION_CACHE_MAX = 500;
+const sessionCache: Map<string, { at: number; revoked: boolean }> =
+  (globalThis as any).__mhSessionCache ?? ((globalThis as any).__mhSessionCache = new Map());
+
 export async function requireUser() {
   const s = sessionFromCookies();
   if (!s) return null;
   if (s.jti) {
-    const rec = await runAs({ tenantId: s.tid, userId: s.uid, role: "platform_admin" }, () => M.Session.findOne({ jti: s.jti }).lean()) as any;
-    if (rec?.revokedAt) return null;
+    const hit = sessionCache.get(s.jti);
+    if (hit && Date.now() - hit.at < SESSION_TTL_MS) {
+      if (hit.revoked) return null;
+    } else {
+      const rec = await runAs({ tenantId: s.tid, userId: s.uid, role: "platform_admin" }, () => M.Session.findOne({ jti: s.jti }).lean()) as any;
+      const revoked = !!rec?.revokedAt;
+      if (sessionCache.size >= SESSION_CACHE_MAX) sessionCache.clear();
+      sessionCache.set(s.jti, { at: Date.now(), revoked });
+      if (revoked) return null;
+    }
   }
   return s;
 }
