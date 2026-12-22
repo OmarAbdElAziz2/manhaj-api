@@ -146,7 +146,11 @@ async function handle(req: Request, method: string) {
     if (a === "certificates" && b === "issue") return await issueCertificates(ctx);
     if (a === "certificates" && b === "pdf") return await certificatesPdf(ctx);
     if (a === "certificates" && b && c === "pdf") return await certificatePdf(ctx, b);
-    if (a === "certificates" && !b) return await certificatesList(ctx);
+    if (a === "certificates" && !b) {
+      if (method === "GET") return await certificatesList(ctx);
+      if (method === "POST") return await issueCertificate(ctx);
+      return err("METHOD_NOT_ALLOWED", 405);
+    }
     if (a === "certificates" && b) return await certificateDetail(ctx, b);
     if (a === "public" && b === "verify") return await verifyCertificate(ctx);
     if (a === "home" && !b) return await teacherHome(ctx);
@@ -251,7 +255,6 @@ async function handle(req: Request, method: string) {
     if (a === "bookings" && b && c === "pay") return await payBooking(ctx, b);
     if (a === "groups" && !b) return method === "GET" ? await groups(ctx) : await createGroup(ctx);
     if (a === "groups" && b && c === "members") return await addMembers(ctx, b);
-    if (a === "certificates" && !b) return method === "GET" ? await certificates(ctx) : await issueCertificate(ctx);
     if (a === "schedule" && !b) return method === "GET" ? await schedule(ctx) : await addSlot(ctx);
     if (a === "schedule" && b === "check") return await checkSlot(ctx);
     if (a === "referrals" && !b) return method === "GET" ? await referrals(ctx) : await createReferral(ctx);
