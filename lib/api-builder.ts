@@ -1,5 +1,6 @@
 import mongoose from "mongoose";
 import { M } from "./models";
+import { recalcCourseProgress } from "./progress";
 import { inTenant, ok, err, needRole, type Ctx } from "./api-core";
 import { recordVersion } from "./memory";
 import { canPublish } from "./site";
@@ -107,6 +108,7 @@ export async function builderOp(ctx: Ctx, courseId: string) {
       }
       normalize();
       await course.save();
+      await recalcCourseProgress(course);
       return ok({ course });
     }
 
@@ -207,6 +209,7 @@ export async function builderOp(ctx: Ctx, courseId: string) {
         course.lessons.push(...kids);
         normalize();
         await course.save();
+        await recalcCourseProgress(course);
         return ok({ course, newId: String(copyUnit._id) });
       }
       if (level === "chapter") {
@@ -280,6 +283,7 @@ export async function builderOp(ctx: Ctx, courseId: string) {
       } else return err("BAD_LEVEL", 400);
       normalize();
       await course.save();
+      await recalcCourseProgress(course);
       return ok({ course });
     }
 

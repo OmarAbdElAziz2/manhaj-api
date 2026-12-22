@@ -1,4 +1,4 @@
-import { authAction, listCourses, createCourse, updateCourse, getCourse, archiveCourse, meOverview, treeOp, updateTenant, getTenant, listStudents, enroll, listInvoices, getLesson, getStudent, getMyProfile, fixPaidTotals, cleanupTestData, ok, err } from "@/lib/api-core";
+import { authAction, listCourses, createCourse, updateCourse, getCourse, archiveCourse, meOverview, treeOp, updateTenant, getTenant, listStudents, enroll, listInvoices, getLesson, getStudent, getMyProfile, updateMyProfile, fixPaidTotals, cleanupTestData, ok, err } from "@/lib/api-core";
 import { behaviorPoints, awardBehaviorPoints } from "@/lib/api-behavior";
 import { adminDeleteUser, adminArchiveUser } from "@/lib/admin-users";
 import { createIntent, getIntent, listIntents, refundIntent, paymentWebhook, mockSettle, getPaymentSettings, updatePaymentSettings } from "@/lib/api-payments";
@@ -312,7 +312,11 @@ async function handle(req: Request, method: string) {
     if (a === "students" && b && !c && method === "GET") return await getStudent(ctx, b);
     // أي مسار فرعي تاني تحت /students/ مش معروف: 404 بدل ما يرجّع بيانات الطالب
     if (a === "students" && b && c) return err("NOT_FOUND", 404);
-    if (a === "profile") return method === "GET" ? await getMyProfile(ctx) : err("METHOD_NOT_ALLOWED", 405);
+    if (a === "profile") {
+      if (method === "GET") return await getMyProfile(ctx);
+      if (method === "PATCH" || method === "PUT") return await updateMyProfile(ctx);
+      return err("METHOD_NOT_ALLOWED", 405);
+    }
     if (a === "me" && b === "overview" && method === "GET") return await meOverview(ctx);
     if (a === "admin" && b === "fix-paidtotal") return method === "POST" ? await fixPaidTotals(ctx) : err("METHOD_NOT_ALLOWED", 405);
     if (a === "admin" && b === "cleanup") return method === "POST" ? await cleanupTestData(ctx) : err("METHOD_NOT_ALLOWED", 405);

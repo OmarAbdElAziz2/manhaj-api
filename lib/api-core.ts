@@ -1,4 +1,5 @@
 import { M } from "./models";
+import { recalcCourseProgress } from "./progress";
 import { listExams } from "./api-more";
 import { runAs, currentCtx, type TenantCtx } from "./tenant";
 import { hashPassword, verifyPassword, signSession, sessionFromCookies, setSessionCookie, clearSessionCookie, readSession } from "./auth";
@@ -411,6 +412,7 @@ export async function treeOp(ctx: Ctx, courseId: string) {
         c.lessons.push({ title, order: c.lessons.length + 1, unitId: parentId, kind: "video", published: false, durationSec: 0 } as any);
       }
       await c.save();
+      await recalcCourseProgress(c);
       return ok({ course: c });
     }
 
@@ -714,6 +716,59 @@ export async function getMyProfile(ctx: Ctx) {
       }),
       certificates: certs.map((c) => ({ title: c.title, code: c.code ?? c.serial ?? "" })),
       invoices: invoices.map((i) => ({ title: i.title, amount: i.amount, status: i.status })),
+    });
+  });
+}
+
+/** تعديل بيانات المستخدم نفسه: الاسم/الموبايل/الصف، وتغيير الباسورد بشرط الباسورد الحالي */
+export async function updateMyProfile(ctx: Ctx) {
+  return inTenant(ctx, async () => {
+    const u = ctx.user!;
+    const b: any = ctx.body || {};
+    const user: any = await M.User.findById(u.userId);
+    if (!user) return err("NOT_FOUND", 404);
+
+    const name = b.name !== undefined ? String(b.name).trim() : undefined;
+    if (name !== undefined) {
+      if (name.length < 2) return err("VALIDATION", 400, { field: "name", hint: "الاسم قصير جدًا" });
+      if (name.length > 80) return err("VALIDATION", 400, { field: "name", hint: "الاسم طويل جدًا" });
+      user.name = name;
+    }
+    if (b.phone !== undefined) {
+      const phone = String(b.phone).replace(/\s+/g, "");
+      if (phone && !/^\+?\d{8,15}$/.test(phone)) return err("VALIDATION", 400, { field: "phone", hint: "رقم الموبايل مش صح" });
+      user.phone = phone || undefined;
+    }
+
+    // تغيير الباسورد: لازم الباسورد الحالي، والجديد ٦ حروف على الأقل
+    let passwordChanged = false;
+    if (b.newPassword !== undefined && String(b.newPassword).length) {
+      const current = String(b.currentPassword || "");
+      const next = String(b.newPassword);
+      if (!verifyPassword(current, user.passwordHash || "")) {
+        return err("WRONG_PASSWORD", 400, { field: "currentPassword", hint: "الباسورد الحالي مش صح" });
+      }
+      if (next.length < 6) return err("VALIDATION", 400, { field: "newPassword", hint: "الباسورد الجديد لازم ٦ حروف على الأقل" });
+      user.passwordHash = hashPassword(next);
+      passwordChanged = true;
+    }
+    await user.save();
+
+    // الطالب: نحدّث سجل الطالب كمان (الاسم والصف) عشان التقارير والجداول
+    let grade: string | undefined;
+    if (user.studentId) {
+      const st: any = await M.Student.findById(user.studentId);
+      if (st) {
+        if (name !== undefined) st.name = name;
+        if (b.grade !== undefined) { st.grade = String(b.grade).slice(0, 60); grade = st.grade; }
+        if (b.phone !== undefined) st.phone = user.phone;
+        await st.save();
+        grade = grade ?? st.grade;
+      }
+    }
+    return ok({
+      updated: true, passwordChanged,
+      profile: { id: String(user._id), name: user.name || "", phone: user.phone || "", grade: grade || "", role: user.role },
     });
   });
 }
