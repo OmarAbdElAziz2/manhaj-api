@@ -697,11 +697,15 @@ export async function meOverview(ctx: Ctx) {
   const grab = async (fn: (c: Ctx) => Promise<Response>) => {
     try { const r = await fn(ctx); return await r.json().catch(() => ({})); } catch { return {}; }
   };
+  // ?parts=profile,courses — تحميل جزء بس (أول رسم محتاج الحساب والكورسات بس)
+  const partsParam = String(ctx.query?.get?.("parts") || "").trim();
+  const parts = partsParam ? new Set(partsParam.split(",").map((x) => x.trim()).filter(Boolean)) : null;
+  const want = (k: string) => !parts || parts.has(k);
   const [profile, courses, invoices, exams] = await Promise.all([
-    grab(getMyProfile),
-    grab(listCourses),
-    grab(listInvoices),
-    grab(listExams),
+    want("profile") ? grab(getMyProfile) : Promise.resolve({}),
+    want("courses") ? grab(listCourses) : Promise.resolve({}),
+    want("invoices") ? grab(listInvoices) : Promise.resolve({}),
+    want("exams") ? grab(listExams) : Promise.resolve({}),
   ]);
   const me: any = await M.User.findById(ctx.user!.userId).select("studentId role name").lean();
   return ok({
