@@ -34,8 +34,13 @@ export async function openSession(uid: string, tid: string | null, role: any, ua
  */
 const SESSION_TTL_MS = 10_000;
 const SESSION_CACHE_MAX = 500;
-const sessionCache: Map<string, { at: number; revoked: boolean }> =
+const sessionCache: Map<string, { at: number; revoked: boolean; uid?: string }> =
   (globalThis as any).__mhSessionCache ?? ((globalThis as any).__mhSessionCache = new Map());
+
+/** بعد إلغاء كل جلسات مستخدم: نشيل كاشه فورًا بدل ما نستنى ١٠ ثواني */
+export function cacheForUser(uid: string) {
+  for (const [jti, v] of sessionCache) if (v.uid === uid) sessionCache.delete(jti);
+}
 
 export async function requireUser() {
   const s = sessionFromCookies();
@@ -48,7 +53,7 @@ export async function requireUser() {
       const rec = await runAs({ tenantId: s.tid, userId: s.uid, role: "platform_admin" }, () => M.Session.findOne({ jti: s.jti }).lean()) as any;
       const revoked = !!rec?.revokedAt;
       if (sessionCache.size >= SESSION_CACHE_MAX) sessionCache.clear();
-      sessionCache.set(s.jti, { at: Date.now(), revoked });
+      sessionCache.set(s.jti, { at: Date.now(), revoked, uid: s.uid });
       if (revoked) return null;
     }
   }

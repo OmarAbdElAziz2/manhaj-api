@@ -1,5 +1,5 @@
 import { M } from "./models";
-import { inTenant, ok, err, needRole, type Ctx } from "./api-core";
+import { inTenant, ok, err, needRole, cacheForUser, type Ctx } from "./api-core";
 import { signSession, setSessionCookie, sessionFromCookies, readSession } from "./auth";
 
 const LIMITS: Record<string, number> = { student: 2, teacher: 3, parent: 2, platform_admin: 5 };
@@ -24,11 +24,49 @@ export async function isRevoked(jti?: string) {
   return !!s?.revokedAt;
 }
 
+/** قائمة الجلسات: جلساتك، أو جلسات مستخدم في أكاديميتك (مدرس) أو أي مستخدم (أدمن) */
 export async function sessions(ctx: Ctx) {
   return inTenant(ctx, async () => {
     const u = ctx.user!;
-    const list = await M.Session.find({ userId: u.userId }).sort({ at: -1 }).lean() as any[];
-    return ok({ sessions: list.map((s) => ({ id: s._id, at: s.at, revoked: !!s.revokedAt, ua: s.ua })), limit: LIMITS[u.role] ?? 2 });
+    const wanted = String(ctx.query.get("userId") || "").trim();
+    let target = u.userId;
+    if (wanted && wanted !== String(u.userId)) {
+      const isTeacher = needRole(ctx, "teacher");
+      const isAdmin = u.role === "platform_admin";
+      if (!isTeacher && !isAdmin) return err("FORBIDDEN", 403);
+      // المدرس بيشوف مستخدمي أكاديميته بس — الاستعلام نفسه محصور بالتينانت
+      const targetUser: any = await M.User.findById(wanted).lean();
+      if (!targetUser) return err("USER_NOT_FOUND", 404);
+      target = wanted;
+    }
+    const list = await M.Session.find({ userId: target }).sort({ at: -1 }).lean() as any[];
+    return ok({
+      sessions: list.map((s) => ({ id: s._id, userId: String(s.userId), at: s.at, revoked: !!s.revokedAt, ua: s.ua })),
+      limit: LIMITS[u.role] ?? 2,
+    });
+  });
+}
+
+/**
+ * إلغاء كل الجلسات النشطة لمستخدم واحد.
+ * الخروج العادي بيلغي الجلسة الحالية بس — دي أداة المدرس/الأدمن لما حساب يبقى مسرّب أو جهاز يضيع.
+ */
+export async function revokeAllSessions(ctx: Ctx) {
+  return inTenant(ctx, async () => {
+    const u = ctx.user!;
+    const wanted = String((ctx.body && ctx.body.userId) || ctx.query.get("userId") || "").trim();
+    const isTeacher = needRole(ctx, "teacher");
+    const isAdmin = u.role === "platform_admin";
+    if (!isTeacher && !isAdmin) return err("FORBIDDEN", 403);
+    if (!wanted) return err("USER_REQUIRED", 400, { hint: "حدد المستخدم اللي عايز تلغي جلساته." });
+    const targetUser: any = await M.User.findById(wanted).lean();
+    if (!targetUser) return err("USER_NOT_FOUND", 404);
+    const res: any = await M.Session.updateMany(
+      { userId: wanted, revokedAt: null },
+      { $set: { revokedAt: new Date() } },
+    );
+    if (cacheForUser) cacheForUser(wanted);
+    return ok({ revoked: res?.modifiedCount ?? 0, userId: wanted });
   });
 }
 

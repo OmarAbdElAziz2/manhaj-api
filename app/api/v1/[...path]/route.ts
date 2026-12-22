@@ -5,7 +5,7 @@ import { createIntent, getIntent, listIntents, refundIntent, paymentWebhook, moc
 import { runIsolationTest } from "@/lib/selftest";
 import { listContests, createContest, getContest, enterContest, submitContest, contestResults, publicContests, updateContest, deleteContest, publicLeaderboard } from "@/lib/contests";
 import { gradeSheet, acceptAutoGrade, publicCourse, publicCourses, publicTeacher } from "@/lib/api-vision";
-import { sessions, revokeSession, lessonCheckpoints, setCheckpoints, answerCheckpoint } from "@/lib/api-session";
+import { sessions, revokeSession, revokeAllSessions, lessonCheckpoints, setCheckpoints, answerCheckpoint } from "@/lib/api-session";
 import { startAttempt, tabSwitch, submitTimed, bookings, createBooking, payBooking } from "@/lib/api-exams2";
 import { certTemplates, issueCertificates, certificatesList, verifyCertificate, certificateDetail, certificatePdf, certificatesPdf } from "@/lib/certificates";
 import { teacherHome, adminHome, health } from "@/lib/home";
@@ -237,6 +237,7 @@ async function handle(req: Request, method: string) {
     if (a === "public" && b === "courses" && !c) return await publicCourses(ctx);
     if (a === "public" && b === "courses" && c) return await publicCourse(ctx, c);
     if (a === "sessions" && !b) return await sessions(ctx);
+    if (a === "sessions" && b === "revoke-all") return await revokeAllSessions(ctx);
     if (a === "sessions" && b && c === "revoke") return await revokeSession(ctx, b);
     if (a === "lessons" && b && c === "checkpoints") return method === "GET" ? await lessonCheckpoints(ctx, b) : await setCheckpoints(ctx, b);
     if (a === "lessons" && b && c === "checkpoint-answer") return await answerCheckpoint(ctx, b);
