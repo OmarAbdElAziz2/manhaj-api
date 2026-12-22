@@ -43,13 +43,20 @@ export async function createCode(ctx: Ctx) {
 
     // التحقق قبل أي كتابة: العنوان والتاريخ والحد والكورسات
     const issue = firstIssue([
-      optText(b.label, "label", "عنوان الكود", 80),
+      needText(b.label, "label", "عنوان الكود", 2, 80),
       badDate(b.expiresAt, "expiresAt", "تاريخ الانتهاء", { future: true }),
       badNum(b.usageCap, "usageCap", "حد الاستخدام", { min: 0, max: 100000, integer: true }),
     ]);
     if (issue) return err("INVALID_INPUT", 400, invalid(issue));
 
-    let code = normalize(b.code);
+    const rawCode = String(b.code ?? "").trim();
+    if (rawCode && /[^A-Za-z0-9]/.test(rawCode)) {
+      return err("INVALID_CODE", 400, {
+        fields: { code: "الكود لازم حروف وأرقام إنجليزي بس (من غير رموز أو مسافات)." },
+        hint: "الكود فيه رموز — استخدم حروف وأرقام إنجليزي بس.",
+      });
+    }
+    let code = normalize(rawCode);
     if (code && (code.length < 4 || code.length > 20)) {
       return err("INVALID_CODE", 400, { fields: { code: "الكود بين ٤ و٢٠ حرف/رقم." }, hint: "طول الكود مش مناسب." });
     }
@@ -103,7 +110,7 @@ export async function updateCode(ctx: Ctx, id: string) {
     if (!rec) return err("NOT_FOUND", 404);
     const b = ctx.body || {};
     const issue = firstIssue([
-      optText(b.label, "label", "عنوان الكود", 80),
+      needText(b.label, "label", "عنوان الكود", 2, 80),
       badDate(b.expiresAt, "expiresAt", "تاريخ الانتهاء"),
       badNum(b.usageCap, "usageCap", "حد الاستخدام", { min: 0, max: 100000, integer: true }),
     ]);

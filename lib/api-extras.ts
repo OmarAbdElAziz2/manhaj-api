@@ -163,6 +163,8 @@ export async function examFromBank(ctx: Ctx, examId: string) {
 /* ------------------------------- الكوبونات ---------------------------- */
 export async function coupons(ctx: Ctx) {
   return inTenant(ctx, async () => {
+    // أكواد الخصم مش بيانات طالب: القراءة للمدرس/الأدمن بس
+    if (!needRole(ctx, "teacher", "platform_admin")) return err("FORBIDDEN", 403);
     const list = await M.Coupon.find({}).lean();
     return ok({ coupons: list });
   });

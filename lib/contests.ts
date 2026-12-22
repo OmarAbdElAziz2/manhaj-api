@@ -47,8 +47,19 @@ export async function listContests(ctx: Ctx) {
 export async function createContest(ctx: Ctx) {
   return inTenant(ctx, async () => {
     if (!needRole(ctx, "teacher", "platform_admin")) return err("FORBIDDEN", 403);
-    const b = ctx.body;
-    if (!b.title || !String(b.title).trim()) return err("TITLE_REQUIRED", 400);
+    const b = ctx.body || {};
+    if (!b.title || !String(b.title).trim()) return err("TITLE_REQUIRED", 400, { fields: { title: "اكتب عنوان المسابقة." }, hint: "عنوان المسابقة مطلوب." });
+    // الوقت قبل الأسئلة: لو النهاية قبل البداية الرسالة لازم تقول كده
+    if (b.startsAt || b.endsAt) {
+      const st = b.startsAt ? new Date(b.startsAt) : new Date();
+      const en = b.endsAt ? new Date(b.endsAt) : new Date(st.getTime() + 7 * 864e5);
+      if (Number.isNaN(st.getTime()) || Number.isNaN(en.getTime())) {
+        return err("INVALID_INPUT", 400, { fields: { startsAt: "وقت المسابقة مش تاريخ صحيح." }, hint: "وقت البداية أو النهاية مش تاريخ صحيح." });
+      }
+      if (en.getTime() <= st.getTime()) {
+        return err("INVALID_TIME_RANGE", 400, { fields: { endsAt: "النهاية لازم تكون بعد البداية." }, hint: "وقت نهاية المسابقة قبل بدايتها." });
+      }
+    }
     const qs = (b.questions ?? []).map((q: any) => ({
       q: String(q.q ?? "").trim(),
       options: (q.options ?? []).map((o: any) => String(o)),
