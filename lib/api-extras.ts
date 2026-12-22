@@ -1,5 +1,6 @@
 import { M } from "./models";
 import { inTenant, ok, err, needRole, type Ctx } from "./api-core";
+import { recordVersion } from "./memory";
 import { recordSale } from "./money";
 
 const studentOf = async (ctx: Ctx) => {
@@ -40,6 +41,13 @@ export async function createAssignment(ctx: Ctx) {
     }).lean();
     if (dupA) return err("ASSIGNMENT_DUPLICATE", 409, { hint: "الواجب ده اتضاف بالفعل — استنى لحظة أو عدّل العنوان.", assignmentId: String(dupA._id) });
     const a = await M.Assignment.create({ courseId, scope, scopeId, title, instructions, dueAt: dueAt ? new Date(dueAt) : null, maxMark: maxMark ?? 10 });
+    await recordVersion(ctx, {
+      entityType: "assignment", entityId: a._id, courseId,
+      before: null,
+      after: { title: a.title, instructions: a.instructions, dueAt: a.dueAt, maxMark: a.maxMark },
+      summary: `إنشاء واجب «${String(a.title || "")}»`,
+      op: "create",
+    });
     return ok({ assignment: a }, 201);
   });
 }
@@ -101,8 +109,15 @@ export async function examFromBank(ctx: Ctx, examId: string) {
     if (exam.published) return err("EXAM_LOCKED_BUMP_VERSION", 409);
     const picked = await M.Question.find({ _id: { $in: ctx.body.questionIds ?? [] } }).lean() as any[];
     if (!picked.length) return err("NO_QUESTIONS", 400);
+    const beforeQ = (exam.questions || []).map((q: any) => ({ type: q.type, text: q.text, choices: q.choices, answer: q.answer, points: q.points }));
     exam.questions.push(...picked.map((q) => ({ type: q.type, text: q.text, choices: q.choices, answer: q.answer, points: q.points })) as any);
     await exam.save();
+    await recordVersion(ctx, {
+      entityType: "exam", entityId: exam._id, courseId: exam.courseId,
+      before: { title: exam.title, questions: beforeQ, durationMin: exam.durationMin },
+      after: { title: exam.title, questions: (exam.questions || []).map((q: any) => ({ type: q.type, text: q.text, choices: q.choices, answer: q.answer, points: q.points })), durationMin: exam.durationMin },
+      summary: `إضافة ${picked.length} سؤال للامتحان «${String(exam.title || "")}»`,
+    });
     return ok({ exam, added: picked.length });
   });
 }

@@ -1,5 +1,6 @@
 import { M } from "./models";
 import { inTenant, ok, err, needRole, type Ctx } from "./api-core";
+import { recordVersion } from "./memory";
 import { recordSale } from "./money";
 
 export async function listExams(ctx: Ctx) {
@@ -29,6 +30,13 @@ export async function createExam(ctx: Ctx) {
     }).lean();
     if (dupE) return err("EXAM_DUPLICATE", 409, { hint: "الامتحان ده اتعمل بالفعل — استنى لحظة أو عدّل العنوان.", examId: String(dupE._id) });
     const exam = await M.Exam.create({ courseId, scope, scopeId, title, questions: questions ?? [], durationMin: durationMin ?? 20, shuffle: !!ctx.body.shuffle, tabSwitchBlock: ctx.body.tabSwitchBlock !== false });
+    await recordVersion(ctx, {
+      entityType: "exam", entityId: exam._id, courseId,
+      before: null,
+      after: { title: exam.title, questions: (exam.questions || []).map((q: any) => ({ type: q.type, text: q.text, choices: q.choices, answer: q.answer, points: q.points })), durationMin: exam.durationMin },
+      summary: `إنشاء امتحان «${String(exam.title || "")}» بعدد ${(exam.questions || []).length} سؤال`,
+      op: "create",
+    });
     return ok({ exam }, 201);
   });
 }
@@ -39,7 +47,17 @@ export async function publishExam(ctx: Ctx, id: string) {
     const exam = await M.Exam.findById(id);
     if (!exam) return err("NOT_FOUND", 404);
     const bump = !!ctx.body.newVersion;
-    if (exam.published && bump) { exam.version += 1; exam.published = false; await exam.save(); return ok({ exam, bumped: true }); }
+    if (exam.published && bump) {
+      const beforeQ = (exam.questions || []).map((q: any) => ({ type: q.type, text: q.text, choices: q.choices, answer: q.answer, points: q.points }));
+      exam.version += 1; exam.published = false; await exam.save();
+      await recordVersion(ctx, {
+        entityType: "exam", entityId: exam._id, courseId: exam.courseId,
+        before: { title: exam.title, questions: beforeQ, version: exam.version - 1 },
+        after: { title: exam.title, questions: beforeQ, version: exam.version },
+        summary: `إصدار جديد للامتحان «${String(exam.title || "")}» — نسخة ${exam.version}`,
+      });
+      return ok({ exam, bumped: true });
+    }
     exam.published = true; await exam.save();
     return ok({ exam });
   });
