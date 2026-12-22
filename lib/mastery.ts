@@ -126,6 +126,29 @@ export async function skillsApi(ctx: Ctx, id?: string) {
       return ok({ skills, lessonSkills, questionSkills, kinds: KIND_LABEL });
     }
 
+    // ربط درس/أسئلة بمهارات — بنقبله على POST وPUT (بعض البيئات مابتسمحش بـPUT)
+    if ((ctx.method === "POST" || ctx.method === "PUT") && (ctx.body?.examId || ctx.body?.lessonId)) {
+      const lb = ctx.body || {};
+      const skillIds = Array.isArray(lb.skillIds) ? lb.skillIds.filter(isId) : [];
+      if (lb.lessonId) {
+        if (!isId(lb.lessonId)) return err("BAD_LESSON", 400);
+        const found: any = await M.LessonSkill.findOne({ lessonId: lb.lessonId }).select("_id").lean();
+        if (found) await M.LessonSkill.updateOne({ _id: found._id }, { $set: { skillIds, courseId: isId(lb.courseId) ? lb.courseId : undefined } });
+        else await M.LessonSkill.create({ courseId: isId(lb.courseId) ? lb.courseId : null, lessonId: lb.lessonId, skillIds });
+        return ok({ ok: true, lessonId: lb.lessonId, skillIds });
+      }
+      if (!isId(lb.examId)) return err("BAD_EXAM", 400);
+      const indexes = Array.isArray(lb.indexes) ? lb.indexes.map(Number) : [Number(lb.qIndex)];
+      for (const qi of indexes) {
+        if (!Number.isFinite(qi) || qi < 0) continue;
+        const diff = ["easy", "medium", "hard"].includes(String(lb.difficulty)) ? lb.difficulty : "medium";
+        const found: any = await M.QuestionSkill.findOne({ examId: lb.examId, qIndex: qi }).select("_id").lean();
+        if (found) await M.QuestionSkill.updateOne({ _id: found._id }, { $set: { skillIds, difficulty: diff } });
+        else await M.QuestionSkill.create({ examId: lb.examId, qIndex: qi, skillIds, difficulty: diff });
+      }
+      return ok({ ok: true, examId: lb.examId, indexes });
+    }
+
     if (ctx.method === "POST") {
       const b = ctx.body || {};
       const name = String(b.name || "").trim();
