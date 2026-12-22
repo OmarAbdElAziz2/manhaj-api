@@ -273,7 +273,11 @@ export async function certificateDetail(ctx: Ctx, id: string) {
 }
 
 /** إصدار تلقائي: أي قالب مربوط بإتمام كورس، والطالب خلّص ١٠٠٪ — بنصدر له شهادة مرة واحدة */
+/** آخر سبب فشل في الإصدار التلقائي — عشان الفشل مايتخباش في صمت */
+export let lastAutoIssueError: string | null = null;
+
 export async function autoIssueForCourse(tenantId: string, studentId: string, courseId: string) {
+  lastAutoIssueError = null;
   try {
     const tpls: any[] = await asAdmin(() => (M.CertificateTemplate as any).find({ tenantId, rule: "course_complete", active: { $ne: false } }).lean()) as any[];
     if (!tpls.length) return 0;
@@ -299,7 +303,10 @@ export async function autoIssueForCourse(tenantId: string, studentId: string, co
       made++;
     }
     return made;
-  } catch { return 0; }
+  } catch (e: any) {
+    lastAutoIssueError = String(e?.message || e).slice(0, 200);
+    return 0;
+  }
 }
 
 /* ================= PDF من السيرفر ================= */

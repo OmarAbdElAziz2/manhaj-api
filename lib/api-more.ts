@@ -152,11 +152,13 @@ export async function watch(ctx: Ctx) {
             enr.progressPct = Math.round((done.length / Math.max(1, (course.lessons || []).length)) * 100);
             await M.Enrollment.updateOne({ _id: enr._id }, { $set: { progressPct: enr.progressPct } });
             let issued = 0;
+            let issueError: string | null = null;
             if (enr.progressPct >= 100) {
-              const { autoIssueForCourse } = await import("./certificates");
+              const { autoIssueForCourse, lastAutoIssueError } = await import("./certificates");
               issued = await autoIssueForCourse(String(u.tenantId), String(user.studentId), String(course._id));
+              issueError = lastAutoIssueError;
             }
-            return ok({ progressPct: enr.progressPct, unitDone: doneInUnit, unitTotal: unitLessons.length, unit: unit?.title ?? null, certificatesIssued: issued });
+            return ok({ progressPct: enr.progressPct, unitDone: doneInUnit, unitTotal: unitLessons.length, unit: unit?.title ?? null, certificatesIssued: issued, certIssueError: issueError });
           }
         }
       } catch (e) {
