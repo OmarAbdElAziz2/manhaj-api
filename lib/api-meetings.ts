@@ -42,12 +42,15 @@ async function canJoin(ctx: Ctx, m: any, studentId: string | null) {
 export async function meetings(ctx: Ctx) {
   return inTenant(ctx, async () => {
     const u = ctx.user!;
-    const all: any[] = await M.Meeting.find({}).sort({ startsAt: -1 }).lean() as any[];
-    const courses: any[] = await M.Course.find({}).select("title chapters units lessons").lean() as any[];
+    // الاستعلامات مستقلة عن بعضها: نجيبها مع بعض بدل ما نستنى كل واحد لوحده
+    const [all, courses] = (await Promise.all([
+      M.Meeting.find({}).sort({ startsAt: -1 }).lean(),
+      M.Course.find({}).select("title").lean(),
+    ])) as any as [any[], any[]];
     const title = (cid: any) => courses.find((c) => String(c._id) === String(cid))?.title ?? null;
 
     if (u.role === "teacher" || u.role === "platform_admin") {
-      const students: any[] = await M.Student.find({}).lean() as any[];
+      const students: any[] = await M.Student.find({}).select("name grade").lean() as any[];
       const nameOf = (sid: any) => students.find((s) => String(s._id) === String(sid))?.name ?? "طالب";
       return ok({
         meetings: all.map((m) => ({
@@ -64,10 +67,19 @@ export async function meetings(ctx: Ctx) {
     }
 
     const sid = await myStudentId(ctx);
-    const mine = [];
-    for (const m of all) {
-      if (await canJoin(ctx, m, sid)) mine.push({ ...m, courseTitle: title(m.courseId) });
+    // بدل ما نسأل على كل اجتماع لوحده: نجيب تسجيلات الطالب مرة واحدة
+    let enrolled: Set<string> = new Set();
+    if (sid) {
+      const enrs: any[] = await M.Enrollment.find({ studentId: sid }).select("courseId").lean() as any[];
+      enrolled = new Set(enrs.map((e) => String(e.courseId)));
     }
+    const mine = all.filter((m) => {
+      if (!sid) return false;
+      if (m.audience === "all") return true;
+      if (m.audience === "students") return (m.studentIds || []).some((id: any) => String(id) === sid);
+      if (m.audience === "course") return enrolled.has(String(m.courseId));
+      return false;
+    }).map((m) => ({ ...m, courseTitle: title(m.courseId) }));
     return ok({ meetings: mine });
   });
 }
