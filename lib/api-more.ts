@@ -48,6 +48,7 @@ export async function createExam(ctx: Ctx) {
       before: null,
       after: { title: exam.title, questions: (exam.questions || []).map((q: any) => ({ type: q.type, text: q.text, choices: q.choices, answer: q.answer, points: q.points })), durationMin: exam.durationMin },
       summary: `إنشاء امتحان «${String(exam.title || "")}» بعدد ${(exam.questions || []).length} سؤال`,
+      summaryEn: `Exam "${String(exam.title || "")}" created with ${(exam.questions || []).length} question(s)`,
       op: "create",
     });
     return ok({ exam }, 201);
@@ -68,6 +69,7 @@ export async function publishExam(ctx: Ctx, id: string) {
         before: { title: exam.title, questions: beforeQ, version: exam.version - 1 },
         after: { title: exam.title, questions: beforeQ, version: exam.version },
         summary: `إصدار جديد للامتحان «${String(exam.title || "")}» — نسخة ${exam.version}`,
+        summaryEn: `New version of exam "${String(exam.title || "")}" — version ${exam.version}`,
       });
       return ok({ exam, bumped: true });
     }

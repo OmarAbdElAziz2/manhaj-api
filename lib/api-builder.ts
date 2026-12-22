@@ -68,6 +68,7 @@ export async function builderOp(ctx: Ctx, courseId: string) {
         before: beforeCourse,
         after: { title: course.title, subtitle: course.subtitle, description: course.description, price: course.price, outcomes: course.outcomes, faq: course.faq },
         summary: `تعديل بيانات الكورس: ${changedFields}`,
+        summaryEn: `Course details changed: ${changedFields}`,
       });
       return ok({ course });
     }
@@ -124,6 +125,7 @@ export async function builderOp(ctx: Ctx, courseId: string) {
         before: beforeLesson,
         after: { title: l.title, content: l.content, summary: l.summary, durationSec: l.durationSec, published: l.published, free: l.free, videoKey: l.videoKey },
         summary: `تعديل درس «${String(l.title || "")}»: ${Object.keys(patch).join("، ")}`,
+        summaryEn: `Lesson "${String(l.title || "")}" changed: ${Object.keys(patch).join(", ")}`,
       });
       return ok({ course });
     }

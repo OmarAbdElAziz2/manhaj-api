@@ -58,6 +58,7 @@ export async function createAssignment(ctx: Ctx) {
       before: null,
       after: { title: a.title, instructions: a.instructions, dueAt: a.dueAt, maxMark: a.maxMark },
       summary: `إنشاء واجب «${String(a.title || "")}»`,
+      summaryEn: `Assignment "${String(a.title || "")}" created`,
       op: "create",
     });
     return ok({ assignment: a }, 201);
@@ -129,6 +130,7 @@ export async function examFromBank(ctx: Ctx, examId: string) {
       before: { title: exam.title, questions: beforeQ, durationMin: exam.durationMin },
       after: { title: exam.title, questions: (exam.questions || []).map((q: any) => ({ type: q.type, text: q.text, choices: q.choices, answer: q.answer, points: q.points })), durationMin: exam.durationMin },
       summary: `إضافة ${picked.length} سؤال للامتحان «${String(exam.title || "")}»`,
+      summaryEn: `${picked.length} question(s) added to exam "${String(exam.title || "")}"`,
     });
     return ok({ exam, added: picked.length });
   });

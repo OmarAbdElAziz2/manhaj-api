@@ -486,6 +486,7 @@ const contentVersionSchema = new Schema({
   version: { type: Number, default: 1 },
   op: { type: String, default: "update" },
   summary: String,
+  summaryEn: String,
   before: Schema.Types.Mixed,
   after: Schema.Types.Mixed,
   userId: { type: Schema.Types.ObjectId },
