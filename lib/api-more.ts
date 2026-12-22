@@ -287,14 +287,30 @@ export async function adminOverview(ctx: Ctx) {
   await inTenant(ctx, async () => null);
   if (!ctx.user || ctx.user.role !== "platform_admin") return err("FORBIDDEN", 403);
   return inTenant(ctx, async () => {
-    const tenants = await M.Tenant.find({}).lean() as any[];
-    const out = [];
-    for (const t of tenants) {
-      const students = await M.Student.countDocuments({ tenantId: t._id });
-      const courses = await M.Course.countDocuments({ tenantId: t._id });
-      const paid = await M.Payment.find({ tenantId: t._id, status: "paid" }).lean() as any[];
-      out.push({ tenant: t, students, courses, revenue: paid.reduce((n, p) => n + p.amount, 0) });
-    }
+    // تجميع على مستوى القاعدة مرة واحدة بدل ٣ استعلامات لكل أكاديمية (كان N+1)
+    const [tenants, studentAgg, courseAgg, payAgg] = await Promise.all([
+      M.Tenant.find({}).lean() as any,
+      (M.Student as any).aggregate([{ $group: { _id: "$tenantId", n: { $sum: 1 } } }]) as any,
+      (M.Course as any).aggregate([{ $group: { _id: "$tenantId", n: { $sum: 1 } } }]) as any,
+      (M.Payment as any).aggregate([
+        { $match: { status: "paid" } },
+        { $group: { _id: "$tenantId", total: { $sum: "$amount" } } },
+      ]) as any,
+    ]) as [any[], any[], any[], any[]];
+    const toMap = (rows: any[]) => {
+      const m: Record<string, number> = {};
+      for (const r of rows) if (r?._id) m[String(r._id)] = Number(r.n ?? r.total ?? 0);
+      return m;
+    };
+    const studentMap = toMap(studentAgg);
+    const courseMap = toMap(courseAgg);
+    const payMap = toMap(payAgg);
+    const out = tenants.map((t: any) => ({
+      tenant: t,
+      students: studentMap[String(t._id)] || 0,
+      courses: courseMap[String(t._id)] || 0,
+      revenue: payMap[String(t._id)] || 0,
+    }));
     return ok({ tenants: out });
   });
 }
