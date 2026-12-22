@@ -103,6 +103,28 @@ export const TOOL_META = TOOLS;
 
 export const FEATURE_IDS = FEATURES.map((f) => f.id);
 
+/** اسم الباقة بالإنجليزي — خريطة وقت القراءة، من غير أي كتابة في الداتابيز */
+const PLAN_NAME_EN: Record<string, string> = {
+  "الباقة المجانية": "Free plan",
+  "الباقة التجريبية": "Trial plan",
+  "الأساسية": "Basic plan",
+  "باقة المحترف": "Professional plan",
+  "باقة المركز": "Centre plan",
+  "المؤسسية": "Enterprise plan",
+  "باقة المؤسسية": "Enterprise plan",
+};
+const PLAN_SLUG_EN: Record<string, string> = {
+  free: "Free plan", trial: "Trial plan", basic: "Basic plan",
+  pro: "Professional plan", centre: "Centre plan", center: "Centre plan", enterprise: "Enterprise plan",
+};
+export function planNameEn(p: any): string {
+  if (!p) return "";
+  if (p.nameEn) return String(p.nameEn);
+  const byName = PLAN_NAME_EN[String(p.name || "")];
+  if (byName) return byName;
+  return PLAN_SLUG_EN[String(p.slug || "")] || "";
+}
+
 /** أسماء ووصف الباقات بالإنجليزي — مربوطة بالـslug عشان تفضل صح حتى لو الأدمن غيّر الاسم العربي */
 export const PLAN_EN: Record<string, { name: string; tagline: string }> = {
   free: { name: "Free plan", tagline: "One course and 50 students — no card" },
@@ -341,7 +363,7 @@ export async function adminFeatureMatrix(ctx: Ctx) {
     const tenantRows: any[] = await runAs(admin, () => (M.Tenant as any).find({}).select("name slug plan status subscriptionEndsAt").limit(300).lean()) as any[];
     return ok({
       features: FEATURES,
-      plans: plans.map((p) => ({ id: String(p._id), slug: p.slug, name: p.name, price: p.price, days: p.days, features: p.features || [], available: p.available !== false, isDefault: !!p.isDefault, sort: p.sort ?? 100 })),
+      plans: plans.map((p) => ({ id: String(p._id), slug: p.slug, name: p.name, nameEn: planNameEn(p), price: p.price, days: p.days, features: p.features || [], available: p.available !== false, isDefault: !!p.isDefault, sort: p.sort ?? 100 })),
       global,
       tenants: tenantRows.map((t) => ({
         id: String(t._id), name: t.name, slug: t.slug, plan: t.plan || "free", status: t.status,
@@ -382,7 +404,7 @@ export async function adminPlans(ctx: Ctx) {
     const admin = { tenantId: null, userId: "system", role: "platform_admin" as const };
     if (ctx.method === "GET") {
       const plans: any[] = await runAs(admin, () => (M.Plan as any).find({}).sort({ sort: 1 }).lean()) as any[];
-      return ok({ plans: plans.map((p) => ({ id: String(p._id), slug: p.slug, name: p.name, tagline: p.tagline, price: p.price, priceMonthly: p.priceMonthly ?? p.price ?? 0, priceYearly: p.priceYearly ?? 0,
+      return ok({ plans: plans.map((p) => ({ id: String(p._id), slug: p.slug, name: p.name, nameEn: planNameEn(p), tagline: p.tagline, price: p.price, priceMonthly: p.priceMonthly ?? p.price ?? 0, priceYearly: p.priceYearly ?? 0,
         limits: { courses: Number(p.limits?.courses || 0), students: Number(p.limits?.students || 0) }, currency: p.currency, days: p.days, features: p.features || [], available: p.available !== false, isDefault: !!p.isDefault, sort: p.sort ?? 100 })) });
     }
     if (ctx.method === "POST") {

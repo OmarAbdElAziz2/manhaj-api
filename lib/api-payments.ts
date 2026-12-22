@@ -66,6 +66,7 @@ async function getPaymentSettingsInner(ctx: Ctx) {
       hasHmac: !!cfg.hmacSecret,
       status: configured ? "connected" : "disconnected",
       modeLabel: doc.mode === "live" ? "وضع حقيقي (live)" : "وضع تجريبي (test)",
+      modeLabelEn: doc.mode === "live" ? "Live mode" : "Test mode",
       providerConfigured: configured,
       providers: ["mock", "paymob"],
     },
