@@ -274,27 +274,31 @@ export async function createCoupon(ctx: Ctx) {
 export async function redeemCoupon(ctx: Ctx) {
   return inTenant(ctx, async () => {
     if (!needRole(ctx, "student")) return err("FORBIDDEN", 403);
-    const { code, courseId } = ctx.body;
-    const course = await M.Course.findById(courseId);
-    if (!course) return err("COURSE_NOT_FOUND", 404);
-    const c = await M.Coupon.findOne({ code, active: true });
-    if (!c) return err("COUPON_INVALID", 404);
-    // كوبون بقيمة خصم فاضية أو صفر = كوبون غير صالح (مش خصم صفر)
+    const { code, courseId } = ctx.body || {};
+    if (!isId(courseId)) return err("COURSE_REQUIRED", 400, { fields: { courseId: "اختار الكورس." }, hint: "الكوبون بيتطبق على كورس." });
+    const c: any = await M.Coupon.findOne({ code: String(code || "").trim().toUpperCase(), active: true }).lean();
+    if (!c) return err("COUPON_INVALID", 404, { hint: "الكوبون مش موجود أو متوقف." });
     if (!Number.isFinite(Number(c.value)) || Number(c.value) <= 0) return err("COUPON_INVALID", 409, { hint: "الكوبون ده مش محدد له قيمة خصم — كلّم الأكاديمية." });
     if (c.type === "percent" && Number(c.value) > 100) return err("COUPON_INVALID", 409);
-    if (c.expiresAt && Date.now() > new Date(c.expiresAt).getTime()) return err("COUPON_EXPIRED", 409);
-    if (c.usedCount >= c.usageLimit) return err("COUPON_LIMIT_REACHED", 409);
+    if (c.expiresAt && Date.now() > new Date(c.expiresAt).getTime()) return err("COUPON_EXPIRED", 409, { hint: "الكوبون ده انتهت مدته." });
+    if (c.usageLimit && Number(c.usedCount || 0) >= Number(c.usageLimit)) return err("COUPON_LIMIT_REACHED", 409);
     if (c.scope === "course" && String(c.courseId) !== String(courseId)) return err("COUPON_WRONG_COURSE", 409);
-    let discount = c.type === "percent" ? Math.round((course.price * c.value) / 100) : c.value;
-    if (c.type === "percent" && c.cap) discount = Math.min(discount, c.cap);
-    const final = Math.max(0, course.price - discount);
-    c.usedCount += 1; await c.save();
-    const sid = await studentOf(ctx);
-    const payment = await M.Payment.create({ studentId: sid, courseId, amount: final, method: "voucher", status: "paid", reference: `CPN-${code}`, idempotencyKey: `cpn-${code}-${sid}-${Date.now()}` });
-    await M.Invoice.create({ studentId: sid, title: `اشتراك بخصم ${discount} ج`, amount: final, status: "paid" });
-    await M.Enrollment.findOneAndUpdate({ studentId: sid, courseId }, { $set: { paid: true, paidTotal: final, totalPrice: course.price }, $setOnInsert: { progressPct: 0, completedLessons: [] } }, { upsert: true });
-    await recordSale(ctx.user!.tenantId!, payment._id, final, "بيع بخصم");
-    return ok({ discount, final, payment });
+
+    // الكوبون بيدّي خصم على نيّة دفع — مش بيفتح الكورس من غير فلوس
+    const intentCtx: Ctx = {
+      ...ctx,
+      body: {
+        kind: "course",
+        courseId,
+        couponCode: String(code).trim().toUpperCase(),
+        description: `اشتراك بكوبون ${String(code).trim().toUpperCase()}`,
+        idempotencyKey: String((ctx.body && ctx.body.idempotencyKey) || `cpn-${String(code).toUpperCase()}-${courseId}`),
+      },
+    };
+    const res = await createIntent(intentCtx);
+    const payload: any = await res.clone().json().catch(() => ({}));
+    if (!payload?.ok) return Response.json(payload, { status: res.status });
+    return ok({ intent: payload.intent, checkoutUrl: payload.checkoutUrl || null }, res.status === 201 ? 201 : 200);
   });
 }
 
