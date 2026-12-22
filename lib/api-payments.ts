@@ -140,7 +140,13 @@ async function couponDiscount(tenantId: any, code: string, amountPiastres: numbe
   if (c.usageCap && (c.usedCount || 0) >= c.usageCap) return { error: "COUPON_LIMIT_REACHED" as const };
   if (courseId && c.scope === "courses" && Array.isArray(c.courseIds) && c.courseIds.length &&
       !c.courseIds.some((id: any) => String(id) === String(courseId))) return { error: "COUPON_WRONG_COURSE" as const };
-  const off = c.percent ? Math.round(amountPiastres * (Number(c.percent) / 100)) : Math.round(Number(c.value || 0) * 100);
+  // نوع الكوبون هو اللي بيحدد الحساب: نسبة من السعر، أو مبلغ ثابت بالجنيه
+  const isPercent = c.type === "percent" || c.percent != null;
+  const raw = Number(c.percent ?? c.value ?? 0);
+  const off = isPercent
+    ? Math.round(amountPiastres * (raw / 100))
+    : Math.round(raw * 100);
+  // الخصم مايزيدش عن السعر وماينزلش تحت صفر
   return { coupon: c, discount: Math.max(0, Math.min(off, amountPiastres)) };
 }
 

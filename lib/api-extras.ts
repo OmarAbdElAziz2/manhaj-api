@@ -165,8 +165,67 @@ export async function coupons(ctx: Ctx) {
   return inTenant(ctx, async () => {
     // أكواد الخصم مش بيانات طالب: القراءة للمدرس/الأدمن بس
     if (!needRole(ctx, "teacher", "platform_admin")) return err("FORBIDDEN", 403);
-    const list = await M.Coupon.find({}).lean();
-    return ok({ coupons: list });
+    const list: any[] = await M.Coupon.find({}).lean() as any[];
+    const now = Date.now();
+    // الحالة بتتحسب من التاريخ والحد، مش من علم مخزّن ممكن يقدم
+    return ok({
+      coupons: list.map((c) => {
+        const expired = !!(c.expiresAt && new Date(c.expiresAt).getTime() < now);
+        const exhausted = Number(c.usageLimit || 0) > 0 && Number(c.usedCount || 0) >= Number(c.usageLimit);
+        return {
+          ...c,
+          expired,
+          exhausted,
+          usable: c.active !== false && !expired && !exhausted,
+          statusLabel: c.active === false ? "متوقف" : expired ? "منتهي" : exhausted ? "خلص حدّه" : "مفعّل",
+        };
+      }),
+    });
+  });
+}
+
+/** تعديل كوبون: إيقاف/تشغيل، تغيير القيمة أو الحد أو التاريخ */
+export async function updateCoupon(ctx: Ctx, id: string) {
+  return inTenant(ctx, async () => {
+    if (!needRole(ctx, "teacher", "platform_admin")) return err("FORBIDDEN", 403);
+    if (!isId(id)) return err("COUPON_NOT_FOUND", 404);
+    const c: any = await M.Coupon.findById(id);
+    if (!c) return err("COUPON_NOT_FOUND", 404);
+    const b = ctx.body || {};
+    if (b.active !== undefined) c.active = !!b.active;
+    if (b.value !== undefined) {
+      const v = Number(b.value);
+      if (!Number.isFinite(v) || v <= 0) return err("COUPON_VALUE_INVALID", 400, { fields: { value: "القيمة لازم تكون أكبر من صفر." }, hint: "قيمة الخصم مش صحيحة." });
+      if ((c as any).type === "percent" && v > 100) return err("COUPON_PERCENT_TOO_HIGH", 400, { fields: { value: "النسبة مابتعديش ١٠٠٪." }, hint: "نسبة الخصم أكبر من ١٠٠." });
+      c.value = v;
+    }
+    if (b.usageLimit !== undefined) {
+      const lim = Number(b.usageLimit);
+      if (!Number.isFinite(lim) || lim < 1 || lim > 100000) return err("INVALID_INPUT", 400, { fields: { usageLimit: "الحد بين ١ و١٠٠٠٠٠." }, hint: "حد الاستخدام مش صحيح." });
+      c.usageLimit = Math.floor(lim);
+    }
+    if (b.expiresAt !== undefined) {
+      if (b.expiresAt === null || b.expiresAt === "") c.expiresAt = undefined;
+      else {
+        const d = new Date(b.expiresAt);
+        if (isNaN(d.getTime())) return err("INVALID_INPUT", 400, { fields: { expiresAt: "تاريخ غير صحيح." }, hint: "تاريخ الانتهاء مش صالح." });
+        c.expiresAt = d;
+      }
+    }
+    if (b.cap !== undefined) c.cap = Number(b.cap) >= 0 ? Number(b.cap) : 0;
+    await c.save();
+    return ok({ coupon: c });
+  });
+}
+
+/** حذف كوبون (مش بيانات محتوى) — بيوقف العمل بيه فورًا */
+export async function deleteCoupon(ctx: Ctx, id: string) {
+  return inTenant(ctx, async () => {
+    if (!needRole(ctx, "teacher", "platform_admin")) return err("FORBIDDEN", 403);
+    if (!isId(id)) return err("COUPON_NOT_FOUND", 404);
+    const c = await M.Coupon.findByIdAndDelete(id);
+    if (!c) return err("COUPON_NOT_FOUND", 404);
+    return ok({ deleted: true });
   });
 }
 
