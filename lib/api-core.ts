@@ -245,7 +245,34 @@ export async function createCourse(ctx: Ctx) {
     if (info.courses > 0 && count >= info.courses) {
       return err("PLAN_LIMIT_COURSES", 402, { limit: info.courses, used: count, plan: info.planSlug, hint: limitMessage("courses", info) });
     }
-    const c = await M.Course.create({ ...ctx.body, chapters: [], units: [], lessons: [] });
+    // تحقق صريح: الكورس بيدخل المتجر وحسابات المبيعات، فمينفعش يتحفظ بأي مدخل
+    const b = ctx.body || {};
+    const title = String(b.title || "").trim();
+    if (!title) return err("INVALID_INPUT", 400, { fields: { title: "اكتب اسم الكورس." }, hint: "اسم الكورس مطلوب." });
+    if (title.length < 5) return err("INVALID_INPUT", 400, { fields: { title: "الاسم قصير أوي — ٥ حروف على الأقل." }, hint: "اسم الكورس قصير أوي." });
+    if (title.length > 150) return err("INVALID_INPUT", 400, { fields: { title: "الاسم طويل أوي — ١٥٠ حرف كحد أقصى." }, hint: "اسم الكورس طويل أوي." });
+    const payload: any = {
+      title,
+      subtitle: String(b.subtitle || "").slice(0, 300),
+      grade: String(b.grade || "").slice(0, 60),
+      subject: String(b.subject || "").slice(0, 60),
+      currency: String(b.currency || "EGP").slice(0, 8),
+      visibility: String(b.visibility || "public"),
+      dripMode: String(b.dripMode || ""),
+      description: String(b.description || "").slice(0, 4000),
+      language: String(b.language || "ar").slice(0, 8),
+      published: !!b.published,
+      certificate: !!b.certificate,
+      chapters: [], units: [], lessons: [],
+    };
+    for (const k of ["price", "monthlyPrice", "discountPercent", "cap"]) {
+      if (b[k] === undefined || b[k] === "") continue;
+      const v = Number(b[k]);
+      if (!Number.isFinite(v) || v < 0) return err("INVALID_INPUT", 400, { fields: { [k]: "لازم رقم موجب أو صفر." }, hint: "فيه رقم سالب أو مش رقم في بيانات الكورس." });
+      if (k === "discountPercent" && v > 100) return err("INVALID_INPUT", 400, { fields: { [k]: "الخصم مينفعش يعدّي ١٠٠٪." }, hint: "نسبة الخصم أكبر من ١٠٠٪." });
+      payload[k] = v;
+    }
+    const c = await M.Course.create(payload);
     return ok({ course: c }, 201);
   });
 }
@@ -263,7 +290,14 @@ export async function updateCourse(ctx: Ctx, id: string) {
       if (!Number.isFinite(v) || v < 0) return err("INVALID_INPUT", 400, { hint: "القيمة لازم تكون رقم موجب." });
       (c as any)[k] = v;
     }
-    const strs = ["title", "subtitle", "grade", "subject", "currency", "visibility", "dripMode", "description", "language"];
+    if (b.title !== undefined) {
+      const t = String(b.title).trim();
+      if (!t) return err("INVALID_INPUT", 400, { fields: { title: "اكتب اسم الكورس." }, hint: "اسم الكورس مطلوب." });
+      if (t.length < 5 || t.length > 150) return err("INVALID_INPUT", 400, { fields: { title: "الاسم لازم يكون بين ٥ و١٥٠ حرف." }, hint: "طول اسم الكورس مش مناسب." });
+      c.title = t;
+    }
+    if (b.discountPercent !== undefined && Number(b.discountPercent) > 100) return err("INVALID_INPUT", 400, { fields: { discountPercent: "الخصم مينفعش يعدّي ١٠٠٪." }, hint: "نسبة الخصم أكبر من ١٠٠٪." });
+    const strs = ["subtitle", "grade", "subject", "currency", "visibility", "dripMode", "description", "language"];
     for (const k of strs) if (b[k] !== undefined) (c as any)[k] = String(b[k]);
     if (b.published !== undefined) c.published = !!b.published;
     if (b.certificate !== undefined) c.certificate = !!b.certificate;
