@@ -59,14 +59,20 @@ export async function revokeAllSessions(ctx: Ctx) {
     const isAdmin = u.role === "platform_admin";
     if (!isTeacher && !isAdmin) return err("FORBIDDEN", 403);
     if (!wanted) return err("USER_REQUIRED", 400, { hint: "حدد المستخدم اللي عايز تلغي جلساته." });
-    const targetUser: any = await M.User.findById(wanted).lean();
+    // نقبل معرّف المستخدم أو معرّف الطالب (الواجهة عندها الاتنين)
+    let targetUser: any = await M.User.findById(wanted).lean();
+    if (!targetUser) {
+      const st: any = await M.Student.findById(wanted).lean();
+      if (st) targetUser = await M.User.findOne({ studentId: st._id }).lean();
+    }
     if (!targetUser) return err("USER_NOT_FOUND", 404);
+    const targetId = String(targetUser._id);
     const res: any = await M.Session.updateMany(
-      { userId: wanted, revokedAt: null },
+      { userId: targetId, revokedAt: null },
       { $set: { revokedAt: new Date() } },
     );
-    if (cacheForUser) cacheForUser(wanted);
-    return ok({ revoked: res?.modifiedCount ?? 0, userId: wanted });
+    cacheForUser(targetId);
+    return ok({ revoked: res?.modifiedCount ?? 0, userId: targetId });
   });
 }
 
