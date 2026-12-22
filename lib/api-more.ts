@@ -117,7 +117,16 @@ export async function watch(ctx: Ctx) {
     if (u.role !== "student") return err("FORBIDDEN", 403);
     const user = await M.User.findById(u.userId).lean() as any;
     const { lessonId, positionSec, watchedSec, completed } = ctx.body;
-    await M.WatchEvent.create({ studentId: user.studentId, lessonId, positionSec, watchedSec, completed: !!completed });
+    // تسجيل المشاهدة idempotent: إعادة الطلب على نفس الدرس مش المفروض تكسر التقدم
+    try {
+      await M.WatchEvent.findOneAndUpdate(
+        { studentId: user.studentId, lessonId },
+        { $set: { positionSec, watchedSec, completed: !!completed } },
+        { upsert: true, new: true }
+      );
+    } catch {
+      try { await M.WatchEvent.create({ studentId: user.studentId, lessonId, positionSec, watchedSec, completed: !!completed }); } catch {}
+    }
     if (completed) {
       const course = await M.Course.findOne({ "lessons._id": lessonId });
       if (course) {
