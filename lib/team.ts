@@ -135,12 +135,17 @@ export async function teamMembers(ctx: Ctx, id?: string) {
     const tenantId = String(ctx.user!.tenantId);
     const tenant: any = await M.Tenant.findById(tenantId).lean();
     const features = await resolveFeatures(tenant);
-    if (!features.enabled.team) return featureOffResponse("team");
+    if (!features.enabled.team) return featureOffResponse("team", tenant?.plan);
+    // الباقة التجريبية بتجرب فريق العمل بحد أقصى ٣ أعضاء
+    const teamCap = tenant?.plan === "trial" ? 3 : 25;
 
     if (!id && ctx.method === "POST") {
       const b = ctx.body || {};
       const email = String(b.email || "").trim().toLowerCase();
       if (!email || !String(b.password || "").length || String(b.password).length < 6) return err("INVALID_INPUT", 400, { hint: "إيميل وباسورد ٦ حروف على الأقل." });
+      if (!/^[^\s@]+@[^\s@]+\.[A-Za-z]{2,}$/.test(email)) return err("EMAIL_INVALID", 400, { hint: "الإيميل مش صحيح." });
+      const count = await M.TeamMember.countDocuments({});
+      if (count >= teamCap) return err("TEAM_LIMIT", 409, { hint: `الحد الأقصى ${teamCap} أعضاء في باقتك الحالية.` });
       const role: any = oid(b.roleId) ? await M.TeamRole.findById(oid(b.roleId)) : null;
       if (!role) return err("ROLE_NOT_FOUND", 404);
       const dupe = await M.User.findOne({ email }).lean();

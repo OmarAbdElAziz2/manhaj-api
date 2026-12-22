@@ -49,6 +49,7 @@ const userSchema = new Schema({
   role: { type: String, enum: ["teacher", "student", "parent", "platform_admin", "team"], required: true },
   name: String, phone: { type: String, index: true }, email: { type: String, index: true },
   passwordHash: String, studentId: Schema.Types.ObjectId, parentId: Schema.Types.ObjectId, teamMemberId: Schema.Types.ObjectId,
+  emailLower: { type: String, index: true },
   active: { type: Boolean, default: true },
 }, opts);
 
@@ -74,6 +75,7 @@ const courseSchema = new Schema({
 }, opts);
 courseSchema.index({ tenantId: 1, published: 1 });
 
+userSchema.index({ tenantId: 1, emailLower: 1 }, { unique: true, sparse: true });
 const studentSchema = new Schema({
   name: String, phone: String, email: String, grade: String, xp: { type: Number, default: 0 },
   paid: { type: Boolean, default: false }, lastSeenAt: Date,
@@ -154,7 +156,7 @@ const paymentSchema = new Schema({
 }, opts);
 
 const invoiceSchema = new Schema({
-  studentId: Schema.Types.ObjectId, title: String, amount: Number,
+  studentId: Schema.Types.ObjectId, intentId: Schema.Types.ObjectId, title: String, amount: Number,
   status: { type: String, enum: ["paid", "open"], default: "open" }, issuedAt: { type: Date, default: Date.now },
 }, opts);
 
@@ -211,6 +213,17 @@ const platformSettingsSchema = new Schema({
   integrationIds: Schema.Types.Mixed,
   updatedBy: Schema.Types.ObjectId, updatedAt: Date,
 }, opts);
+
+
+/** نقاط السلوك — على السيرفر عشان تشتغل من أي جهاز وتظهر في ترتيب الطلاب */
+const behaviorPointSchema = new Schema({
+  studentId: { type: Schema.Types.ObjectId, index: true },
+  points: { type: Number, default: 1 },
+  reason: { type: String, default: "مشاركة" },
+  byUserId: Schema.Types.ObjectId,
+  at: { type: Date, default: Date.now },
+}, opts);
+behaviorPointSchema.index({ tenantId: 1, studentId: 1 });
 
 const watchSchema = new Schema({
   studentId: Schema.Types.ObjectId, lessonId: Schema.Types.ObjectId,
@@ -470,6 +483,7 @@ export const M = {
   WebhookEvent: make("WebhookEvent", webhookEventSchema),
   Refund: make("Refund", refundSchema),
   PlatformSettings: make("PlatformSettings", platformSettingsSchema),
+  BehaviorPoint: make("BehaviorPoint", behaviorPointSchema),
   Group: make("Group", groupSchema),
   StudentNote: make("StudentNote", studentNoteSchema),
   Attendance: make("Attendance", attendanceSchema),

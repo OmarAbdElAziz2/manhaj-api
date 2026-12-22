@@ -1,4 +1,6 @@
 import { authAction, listCourses, createCourse, getCourse, treeOp, updateTenant, getTenant, listStudents, enroll, listInvoices, getLesson, getStudent, getMyProfile, fixPaidTotals, cleanupTestData, ok, err } from "@/lib/api-core";
+import { behaviorPoints, awardBehaviorPoints } from "@/lib/api-behavior";
+import { createIntent, listIntents, refundIntent, paymentWebhook, mockSettle, getPaymentSettings, updatePaymentSettings } from "@/lib/api-payments";
 import { runIsolationTest } from "@/lib/selftest";
 import { listContests, createContest, getContest, enterContest, submitContest, contestResults, publicContests, updateContest, deleteContest, publicLeaderboard } from "@/lib/contests";
 import { gradeSheet, acceptAutoGrade, publicCourse, publicCourses, publicTeacher } from "@/lib/api-vision";
@@ -49,8 +51,14 @@ export const dynamic = "force-dynamic";
 async function handle(req: Request, method: string) {
   const url = new URL(req.url);
   const parts = url.pathname.replace(/^\/api\/v1\//, "").split("/").filter(Boolean);
-  const ctx = { params: parts, query: url.searchParams, body: {} as any, method };
-  if (method !== "GET") { try { ctx.body = await req.json(); } catch { ctx.body = {}; } }
+  const ctx: any = { params: parts, query: url.searchParams, body: {} as any, method, headers: Object.fromEntries(req.headers.entries()), raw: "" };
+  if (method !== "GET") {
+    try {
+      const text = await req.text();
+      ctx.raw = text;
+      ctx.body = text ? JSON.parse(text) : {};
+    } catch { ctx.body = {}; }
+  }
   const [a, b, c] = parts;
 
   try {
@@ -66,6 +74,18 @@ async function handle(req: Request, method: string) {
       certificates: "certificates", "certificate-templates": "certificates", groups: "manage", cohorts: "manage", attendance: "manage", grades: "manage", "parent-records": "parents",
     };
     if (a === "team" && b === "me" && !c) return await teamMe(ctx);
+    if (a === "behavior-points" && method === "GET") return await behaviorPoints(ctx);
+    if (a === "behavior-points" && method === "POST") return await awardBehaviorPoints(ctx);
+
+    // ===== الدفع =====
+    if (a === "payments" && b === "webhook" && c) return await paymentWebhook(ctx, c);
+    if (a === "payments" && b === "mock" && c && parts[3] === "settle") return await mockSettle(ctx, c);
+    if (a === "payments" && b === "intent" && method === "POST") return await createIntent(ctx);
+    if (a === "payments" && b === "intents" && method === "GET") return await listIntents(ctx);
+    if (a === "payments" && b && c === "refund" && method === "POST") return await refundIntent(ctx, b);
+    if (a === "admin" && b === "payments" && c === "settings") {
+      return method === "GET" ? await getPaymentSettings(ctx) : method === "PATCH" ? await updatePaymentSettings(ctx) : err("METHOD_NOT_ALLOWED", 405);
+    }
     const guardId = FEATURE_GUARDS[a];
     const session = sessionFromCookies();
     if (guardId) {

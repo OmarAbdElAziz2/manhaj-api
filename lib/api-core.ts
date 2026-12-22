@@ -62,6 +62,33 @@ export const needRole = (ctx: Ctx, ...roles: string[]) =>
     // عضو فريق بيمشي بصلاحيات دوره، وبوابة الميزة بتتحقق قبل كده في الراوتر
     (ctx.user.role === "team" && roles.includes("teacher")));
 
+
+/** تحقق حقيقي من بيانات التسجيل — مش في الواجهة بس */
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[A-Za-z]{2,}$/;
+export function validateSignup(b: any): string | null {
+  const name = String(b?.name || "").trim();
+  const email = String(b?.email || "").trim();
+  const password = String(b?.password || "");
+  const phone = String(b?.phone || "").trim();
+  if (name.length < 3) return "NAME_INVALID";
+  if (!EMAIL_RE.test(email)) return "EMAIL_INVALID";
+  if (password.length < 6) return "PASSWORD_TOO_SHORT";
+  if (phone && !/^[+0-9\s()-]{8,18}$/.test(phone)) return "PHONE_INVALID";
+  return null;
+}
+
+/** إنشاء مستخدم مع منع التكرار على مستوى قاعدة البيانات (مش الواجهة بس) */
+async function createUserGuarded(tid: string, doc: any) {
+  const emailLower = String(doc.email || "").trim().toLowerCase();
+  try {
+    return await runAs({ tenantId: tid, userId: "signup", role: "platform_admin" }, () =>
+      M.User.create({ ...doc, tenantId: tid, emailLower }));
+  } catch (e: any) {
+    if (e?.code === 11000) return null;
+    throw e;
+  }
+}
+
 export async function authAction(action: string, ctx: Ctx) {
   await connect();
   if (action === "signup") {
@@ -74,7 +101,8 @@ export async function authAction(action: string, ctx: Ctx) {
       const token = await openSession(String(u._id), null, "platform_admin");
       return ok({ userId: String(u._id), role: "platform_admin", token });
     }
-    if (!name || !password || password.length < 6) return err("INVALID_INPUT");
+    const invalid = validateSignup(ctx.body);
+    if (invalid) return err(invalid, 400);
     if (role === "teacher") {
       if (!tenantSlug) return err("TENANT_SLUG_REQUIRED");
       const tenant = await runAs({ tenantId: null, userId: "signup", role: "platform_admin" }, () =>
@@ -86,8 +114,8 @@ export async function authAction(action: string, ctx: Ctx) {
           city: ctx.body.city ? String(ctx.body.city).slice(0, 60) : undefined,
           bio: ctx.body.bio ? String(ctx.body.bio).slice(0, 600) : undefined,
         }));
-      const u = await runAs({ tenantId: String(tenant._id), userId: "signup", role: "platform_admin" }, () =>
-        M.User.create({ tenantId: tenant._id, role: "teacher", name, phone, email, passwordHash: hashPassword(password) }));
+      const u = await createUserGuarded(String(tenant._id), { role: "teacher", name, phone, email, passwordHash: hashPassword(password) });
+      if (!u) return err("EMAIL_TAKEN", 409, { hint: "الإيميل ده مسجل بالفعل — جرّب تدخل بيه." });
       const token = await openSession(String(u._id), String(tenant._id), "teacher");
       return ok({ tenantId: String(tenant._id), userId: String(u._id), role: "teacher", token });
     }
@@ -102,15 +130,18 @@ export async function authAction(action: string, ctx: Ctx) {
       const parent = await runAs({ tenantId: tid, userId: "signup", role: "platform_admin" }, () =>
         M.Parent.create({ tenantId: tid, name, phone, email }));
       await runAs({ tenantId: tid, userId: "signup", role: "platform_admin" }, () => M.ParentLink.updateOne({ _id: link._id }, { parentId: parent._id }));
-      const u = await runAs({ tenantId: tid, userId: "signup", role: "platform_admin" }, () =>
-        M.User.create({ tenantId: tid, role: "parent", name, phone, email, passwordHash: hashPassword(password), parentId: parent._id }));
+      const u = await createUserGuarded(tid, { role: "parent", name, phone, email, passwordHash: hashPassword(password), parentId: parent._id });
+      if (!u) return err("EMAIL_TAKEN", 409, { hint: "الإيميل ده مسجل بالفعل — جرّب تدخل بيه." });
       const token = await openSession(String(u._id), tid, "parent");
       return ok({ tenantId: tid, userId: String(u._id), role: "parent", token });
     }
+    const exists = await runAs({ tenantId: tid, userId: "signup", role: "platform_admin" }, () =>
+      M.User.findOne({ tenantId: tid, emailLower: String(email).trim().toLowerCase() }).lean());
+    if (exists) return err("EMAIL_TAKEN", 409, { hint: "الإيميل ده مسجل بالفعل في الأكاديمية — جرّب تدخل بيه أو استخدم إيميل تاني." });
     const student = await runAs({ tenantId: tid, userId: "signup", role: "platform_admin" }, () =>
       M.Student.create({ tenantId: tid, name, phone, email }));
-    const u = await runAs({ tenantId: tid, userId: "signup", role: "platform_admin" }, () =>
-      M.User.create({ tenantId: tid, role: "student", name, phone, email, passwordHash: hashPassword(password), studentId: student._id }));
+    const u = await createUserGuarded(tid, { role: "student", name, phone, email, passwordHash: hashPassword(password), studentId: student._id });
+    if (!u) return err("EMAIL_TAKEN", 409, { hint: "الإيميل ده مسجل بالفعل في الأكاديمية — جرّب تدخل بيه." });
     const token = await openSession(String(u._id), tid, "student");
     return ok({ tenantId: tid, userId: String(u._id), studentId: String(student._id), role: "student", token });
   }

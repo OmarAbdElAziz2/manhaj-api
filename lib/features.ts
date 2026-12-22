@@ -39,7 +39,7 @@ export const FEATURES: FeatureDef[] = [
   { id: "directory", name: "الظهور في الدليل", desc: "ظهور الأكاديمية في دليل المنصة", group: "النمو", default: true, plans: ["free", "pro", "centre"] },
   { id: "contests", name: "المسابقات", desc: "مسابقات ولوحة صدارة", group: "النمو", default: true, plans: ["free", "pro", "centre"] },
   { id: "analytics", name: "تقارير متقدمة", desc: "تحليلات الحضور والدرجات والتحويل", group: "النمو", default: true, plans: ["free", "pro", "centre"] },
-  { id: "team", name: "فريق العمل والصلاحيات", desc: "إضافة أعضاء فريق بأدوار وصلاحيات لكل مدرس", group: "الفريق", default: false, plans: ["pro", "centre"] },
+  { id: "team", name: "فريق العمل والصلاحيات", desc: "إضافة أعضاء فريق بأدوار وصلاحيات لكل مدرس", group: "الفريق", default: false, plans: ["trial", "pro", "centre"] },
   { id: "bulk", name: "الإجراءات الجماعية", desc: "تحديد طلاب بالجملة وإضافة لمجموعة أو إرسال دعوة", group: "الفريق", default: true, plans: ["free", "pro", "centre"] },
 ];
 
@@ -192,9 +192,17 @@ export async function gate(featureId: string): Promise<Response | null> {
   }
 }
 
-export function featureOffResponse(id: string) {
+export function featureOffResponse(id: string, planId?: string) {
   const f = FEATURES.find((x) => x.id === id);
-  return err("FEATURE_DISABLED", 403, { feature: id, hint: `ميزة «${f?.name || id}» مش مفعّلة في باقتك. كلّم إدارة المنصة لو محتاجها.` });
+  const plans = (f?.plans || []).filter(Boolean);
+  const planNames: Record<string, string> = { trial: "التجريبية", free: "المجانية", pro: "الاحترافية", centre: "السنتر" };
+  const where = plans.length ? `متاحة في باقات: ${plans.map((p) => planNames[p] || p).join(" / ")}` : "مش متاحة في أي باقة حاليًا";
+  const current = planId ? ` باقتك الحالية «${planNames[planId] || planId}»` : "";
+  return err("FEATURE_DISABLED", 403, {
+    feature: id,
+    plans,
+    hint: `ميزة «${f?.name || id}» مش موجودة في${current} — ${where}.`,
+  });
 }
 
 /* ============================ API: المدرس ============================ */
