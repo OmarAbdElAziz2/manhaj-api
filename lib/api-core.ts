@@ -213,7 +213,8 @@ export async function listCourses(ctx: Ctx) {
   return inTenant(ctx, async () => {
     const u = ctx.user!;
     if (u.role === "teacher" || u.role === "platform_admin") {
-      const items = await M.Course.find({}).lean();
+      const includeArchived = String(ctx.query?.get?.("includeArchived") || "") === "1";
+      const items = await M.Course.find(includeArchived ? {} : { archived: { $ne: true } }).lean();
       return ok({ courses: items });
     }
     if (u.role === "student" || u.role === "parent") {
@@ -274,6 +275,21 @@ export async function createCourse(ctx: Ctx) {
     }
     const c = await M.Course.create(payload);
     return ok({ course: c }, 201);
+  });
+}
+
+/** حذف الكورس = أرشفة: المحتوى مابيتمسحش، بيختفي من المتجر والقوائم ويرجع بأمر */
+export async function archiveCourse(ctx: Ctx, id: string) {
+  return inTenant(ctx, async () => {
+    if (!needRole(ctx, "teacher")) return err("FORBIDDEN", 403);
+    if (!isId(id)) return err("COURSE_NOT_FOUND_OR_FOREIGN", 404);
+    const c: any = await M.Course.findById(id);
+    if (!c) return err("COURSE_NOT_FOUND_OR_FOREIGN", 404);
+    c.archived = true;
+    c.archivedAt = new Date();
+    c.published = false;
+    await c.save();
+    return ok({ archived: true, course: { _id: String(c._id), title: c.title } });
   });
 }
 

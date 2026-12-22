@@ -130,7 +130,9 @@ const attachmentSchema = new Schema({
 const examSchema = new Schema({
   courseId: Schema.Types.ObjectId, scope: { type: String, enum: ["lesson", "unit", "chapter"], default: "lesson" },
   scopeId: Schema.Types.ObjectId, title: String, durationMin: { type: Number, default: 20 },
-  published: { type: Boolean, default: false }, version: { type: Number, default: 1 },
+  published: { type: Boolean, default: false },
+  archived: { type: Boolean, default: false },
+  archivedAt: Date, version: { type: Number, default: 1 },
   shuffle: { type: Boolean, default: false }, tabSwitchBlock: { type: Boolean, default: true },
   questions: [{ type: { type: String, enum: ["mcq", "tf", "essay"] }, text: String, choices: [String], answer: Number, points: { type: Number, default: 1 } }],
 }, opts);

@@ -1,4 +1,4 @@
-import { authAction, listCourses, createCourse, updateCourse, getCourse, meOverview, treeOp, updateTenant, getTenant, listStudents, enroll, listInvoices, getLesson, getStudent, getMyProfile, fixPaidTotals, cleanupTestData, ok, err } from "@/lib/api-core";
+import { authAction, listCourses, createCourse, updateCourse, getCourse, archiveCourse, meOverview, treeOp, updateTenant, getTenant, listStudents, enroll, listInvoices, getLesson, getStudent, getMyProfile, fixPaidTotals, cleanupTestData, ok, err } from "@/lib/api-core";
 import { behaviorPoints, awardBehaviorPoints } from "@/lib/api-behavior";
 import { adminDeleteUser, adminArchiveUser } from "@/lib/admin-users";
 import { createIntent, getIntent, listIntents, refundIntent, paymentWebhook, mockSettle, getPaymentSettings, updatePaymentSettings } from "@/lib/api-payments";
@@ -212,6 +212,7 @@ async function handle(req: Request, method: string) {
     if (a === "parent-records" && b) return await parentsHub(ctx, b);
     if (a === "courses" && !b) return method === "GET" ? await listCourses(ctx) : await createCourse(ctx);
     if (a === "courses" && b && method === "PATCH") return await updateCourse(ctx, b);
+    if (a === "courses" && b && method === "DELETE") return await archiveCourse(ctx, b);
     if (a === "courses" && b && c === "tree") return await treeOp(ctx, b);
     if (a === "courses" && b && c === "builder") return await builderOp(ctx, b);
     if (a === "courses" && b && c === "installments") return await createInstallments(ctx, b);
