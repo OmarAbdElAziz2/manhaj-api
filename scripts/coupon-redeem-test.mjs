@@ -1,3 +1,6 @@
+
+// باسورد حسابات الاختبار من البيئة — مش في الريبو
+const QA_PASS = process.env.QA_PASSWORD || "set-me-in-env";
 const BASE = "http://localhost:4194";
 const jars = { T: "", S: "" };
 const RUN = Math.random().toString(36).slice(2, 7);
@@ -8,10 +11,10 @@ async function call(jar, path, method = "GET", body) {
 }
 let pass = 0, fail = 0;
 const check = (n, c, d = "") => { c ? pass++ : fail++; console.log(`${c ? "PASS" : "FAIL"}  ${n}${d ? "  [" + d + "]" : ""}`); };
-let r = await call("T", "/api/v1/auth/signup", "POST", { role: "teacher", name: "أ. كوبون", email: `q5-${RUN}@test.dev`, password: "pass1234", tenantSlug: `q5-${RUN}`, academyName: "أكاديمية الكوبون ٢" });
+let r = await call("T", "/api/v1/auth/signup", "POST", { role: "teacher", name: "أ. كوبون", email: `q5-${RUN}@test.dev`, password: QA_PASS, tenantSlug: `q5-${RUN}`, academyName: "أكاديمية الكوبون ٢" });
 check("teacher signup", r.status === 200);
 const courseId = (await call("T", "/api/v1/courses", "POST", { title: "كورس الكوبون", price: 100, published: true })).json.course?._id;
-r = await call("S", "/api/v1/auth/signup", "POST", { role: "student", name: "طالب", email: `q5s-${RUN}@test.dev`, password: "pass1234", tenantSlug: `q5-${RUN}` });
+r = await call("S", "/api/v1/auth/signup", "POST", { role: "student", name: "طالب", email: `q5s-${RUN}@test.dev`, password: QA_PASS, tenantSlug: `q5-${RUN}` });
 check("student signup", r.status === 200);
 // redeemCoupon must not grant access on its own
 r = await call("T", "/api/v1/coupons", "POST", { code: `C${RUN}`, type: "percent", value: 20 });

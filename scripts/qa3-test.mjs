@@ -1,3 +1,6 @@
+
+// باسورد حسابات الاختبار من البيئة — مش في الريبو
+const QA_PASS = process.env.QA_PASSWORD || "set-me-in-env";
 const BASE = "http://localhost:4160";
 const jars = { T: "", S: "" };
 const RUN = Math.random().toString(36).slice(2, 7);
@@ -9,7 +12,7 @@ async function call(jar, path, method = "GET", body) {
 let pass = 0, fail = 0;
 const check = (n, c, d = "") => { c ? pass++ : fail++; console.log(`${c ? "PASS" : "FAIL"}  ${n}${d ? "  [" + d + "]" : ""}`); };
 
-let r = await call("T", "/api/v1/auth/signup", "POST", { role: "teacher", name: "أ. ث", email: `q3-${RUN}@test.dev`, password: "pass1234", tenantSlug: `q3-${RUN}`, academyName: "أكاديمية ٣" });
+let r = await call("T", "/api/v1/auth/signup", "POST", { role: "teacher", name: "أ. ث", email: `q3-${RUN}@test.dev`, password: QA_PASS, tenantSlug: `q3-${RUN}`, academyName: "أكاديمية ٣" });
 check("teacher signup", r.status === 200);
 r = await call("T", "/api/v1/courses", "POST", { title: "كورس كود", price: 10, published: true });
 const courseId = r.json.course?._id;

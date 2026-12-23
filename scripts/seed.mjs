@@ -40,7 +40,7 @@ const hash = (pw) => {                       // نفس صيغة lib/auth.ts با
 async function buildTenant({ slug, name, teacher, subject, courses, students, parentName }) {
   const t = await T.create({ name, slug, kind: "teacher", plan: "pro", status: "active", limits: { students: 2000, courses: 60, storageGb: 100 } });
   const tid = t._id;
-  const tu = await U.create({ tenantId: tid, role: "teacher", name: teacher, email: `teacher@${slug}.test`, passwordHash: hash("pass1234") });
+  const tu = await U.create({ tenantId: tid, role: "teacher", name: teacher, email: `teacher@${slug}.test`, passwordHash: hash(process.env.SEED_PASSWORD || "set-me-in-env") });
   const createdCourses = [];
   for (const cdef of courses) {
     const course = await C.create({ tenantId: tid, title: cdef.title, subtitle: cdef.subtitle, grade: "الثالث الثانوي", subject, price: cdef.price, published: true, chapters: [], units: [], lessons: [] });
@@ -60,11 +60,11 @@ async function buildTenant({ slug, name, teacher, subject, courses, students, pa
   const createdStudents = [];
   for (const s of students) {
     const st = await S.create({ tenantId: tid, name: s.name, phone: s.phone, email: s.email, grade: "الثالث الثانوي", xp: s.xp ?? 0, paid: true, lastSeenAt: new Date(Date.now() - (s.daysAgo ?? 1) * 864e5) });
-    await U.create({ tenantId: tid, role: "student", name: s.name, email: s.email, passwordHash: hash("pass1234"), studentId: st._id });
+    await U.create({ tenantId: tid, role: "student", name: s.name, email: s.email, passwordHash: hash(process.env.SEED_PASSWORD || "set-me-in-env"), studentId: st._id });
     createdStudents.push(st);
   }
   const parent = await P.create({ tenantId: tid, name: parentName, phone: "01000000000", email: `parent@${slug}.test`, digestEnabled: true, messages: [] });
-  await U.create({ tenantId: tid, role: "parent", name: parentName, email: `parent@${slug}.test`, passwordHash: hash("pass1234"), parentId: parent._id });
+  await U.create({ tenantId: tid, role: "parent", name: parentName, email: `parent@${slug}.test`, passwordHash: hash(process.env.SEED_PASSWORD || "set-me-in-env"), parentId: parent._id });
   await PL.create({ tenantId: tid, parentId: parent._id, studentId: createdStudents[0]._id, code: `PRT-${slug.toUpperCase().slice(0, 4)}` });
 
   // تسجيل الطلاب + مشاهدات + امتحانات + نتائج + مدفوعات + فواتير

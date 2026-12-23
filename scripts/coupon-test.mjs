@@ -1,3 +1,6 @@
+
+// باسورد حسابات الاختبار من البيئة — مش في الريبو
+const QA_PASS = process.env.QA_PASSWORD || "set-me-in-env";
 const BASE = "http://localhost:4192";
 const jars = { T: "", S: "", A: "" };
 const RUN = Math.random().toString(36).slice(2, 7);
@@ -8,15 +11,15 @@ async function call(jar, path, method = "GET", body) {
 }
 let pass = 0, fail = 0;
 const check = (n, c, d = "") => { c ? pass++ : fail++; console.log(`${c ? "PASS" : "FAIL"}  ${n}${d ? "  [" + d + "]" : ""}`); };
-r = await call("A", "/api/v1/auth/signup", "POST", { role: "platform_admin", name: "Admin", email: `ct-admin-${RUN}@test.dev`, password: "pass1234", setupKey: process.env.ADMIN_SETUP_KEY || "test-admin-key" });
+r = await call("A", "/api/v1/auth/signup", "POST", { role: "platform_admin", name: "Admin", email: `ct-admin-${RUN}@test.dev`, password: QA_PASS, setupKey: process.env.ADMIN_SETUP_KEY || "set-me-in-env" });
 check("admin signup", r.status === 200, String(r.status));
 const en = await call("A", "/api/v1/admin/features", "PATCH", { featureId: "coupons", enabled: true, scope: "global" });
 check("coupons feature enabled for the tenant", en.status === 200, `${en.status} ${JSON.stringify(en.json).slice(0,80)}`);
-let r = await call("T", "/api/v1/auth/signup", "POST", { role: "teacher", name: "أ. كوبون", email: `ct-${RUN}@test.dev`, password: "pass1234", tenantSlug: `ct-${RUN}`, academyName: "أكاديمية الكوبونات" });
+let r = await call("T", "/api/v1/auth/signup", "POST", { role: "teacher", name: "أ. كوبون", email: `ct-${RUN}@test.dev`, password: QA_PASS, tenantSlug: `ct-${RUN}`, academyName: "أكاديمية الكوبونات" });
 const tenantId = r.json.tenantId;
 check("teacher signup", r.status === 200);const big = (await call("T", "/api/v1/courses", "POST", { title: "كورس غالي", price: 150, published: true })).json.course?._id;
 const small = (await call("T", "/api/v1/courses", "POST", { title: "كورس رخيص", price: 5, published: true })).json.course?._id;
-await call("S", "/api/v1/auth/signup", "POST", { role: "student", name: "طالب", email: `cs-${RUN}@test.dev`, password: "pass1234", tenantSlug: `ct-${RUN}` });
+await call("S", "/api/v1/auth/signup", "POST", { role: "student", name: "طالب", email: `cs-${RUN}@test.dev`, password: QA_PASS, tenantSlug: `ct-${RUN}` });
 r = await call("T", "/api/v1/coupons", "POST", { code: `P20${RUN.slice(0,3)}`, type: "percent", value: 20 });
 check("percent coupon created", r.status === 201, String(r.status));
 const code = `P20${RUN.slice(0,3)}`;

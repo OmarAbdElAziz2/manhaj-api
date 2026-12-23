@@ -1,3 +1,6 @@
+
+// باسورد حسابات الاختبار من البيئة — مش في الريبو
+const QA_PASS = process.env.QA_PASSWORD || "set-me-in-env";
 // اختبارات النقد والتحقق — محليًا على mongodb في الذاكرة
 const BASE = process.env.BASE || "http://localhost:4120";
 const jars = { T: "", S: "", S2: "", X: "" };
@@ -15,16 +18,16 @@ let pass = 0, fail = 0;
 const check = (n, c, d = "") => { c ? pass++ : fail++; console.log(`${c ? "PASS" : "FAIL"}  ${n}${d ? "  [" + d + "]" : ""}`); };
 
 // أكاديمية + مدرس + كورس
-let r = await call("T", "/api/v1/auth/signup", "POST", { role: "teacher", name: "أ. سامي", email: `mt-${RUN}@test.dev`, password: "pass1234", tenantSlug: `mt-${RUN}`, academyName: "أكاديمية الاختبار" });
+let r = await call("T", "/api/v1/auth/signup", "POST", { role: "teacher", name: "أ. سامي", email: `mt-${RUN}@test.dev`, password: QA_PASS, tenantSlug: `mt-${RUN}`, academyName: "أكاديمية الاختبار" });
 check("signup teacher", r.status === 200, String(r.status));
 r = await call("T", "/api/v1/courses", "POST", { title: "كورس الأقساط", price: 300, published: true });
 const courseId = r.json.course?._id;
 check("create course", !!courseId);
 
 // طالب + طالب تاني
-r = await call("S", "/api/v1/auth/signup", "POST", { role: "student", name: "طالب أول", email: `ms1-${RUN}@test.dev`, password: "pass1234", tenantSlug: `mt-${RUN}` });
+r = await call("S", "/api/v1/auth/signup", "POST", { role: "student", name: "طالب أول", email: `ms1-${RUN}@test.dev`, password: QA_PASS, tenantSlug: `mt-${RUN}` });
 check("signup student 1", r.status === 200, String(r.status));
-r = await call("S2", "/api/v1/auth/signup", "POST", { role: "student", name: "طالب تاني", email: `ms2-${RUN}@test.dev`, password: "pass1234", tenantSlug: `mt-${RUN}` });
+r = await call("S2", "/api/v1/auth/signup", "POST", { role: "student", name: "طالب تاني", email: `ms2-${RUN}@test.dev`, password: QA_PASS, tenantSlug: `mt-${RUN}` });
 check("signup student 2", r.status === 200, String(r.status));
 
 // ===== 1) الأقساط: مفيش تفعيل من غير دفع =====

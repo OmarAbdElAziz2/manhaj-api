@@ -1,3 +1,6 @@
+
+// باسورد حسابات الاختبار من البيئة — مش في الريبو
+const QA_PASS = process.env.QA_PASSWORD || "set-me-in-env";
 const BASE = "http://localhost:4193";
 const jars = { T: "", S: "" };
 const RUN = Math.random().toString(36).slice(2, 7);
@@ -8,12 +11,12 @@ async function call(jar, path, method = "GET", body) {
 }
 let pass = 0, fail = 0;
 const check = (n, c, d = "") => { c ? pass++ : fail++; console.log(`${c ? "PASS" : "FAIL"}  ${n}${d ? "  [" + d + "]" : ""}`); };
-let r = await call("T", "/api/v1/auth/signup", "POST", { role: "teacher", name: "أ. مسح", email: `sw-${RUN}@test.dev`, password: "pass1234", tenantSlug: `sw-${RUN}`, academyName: "أكاديمية المسح" });
+let r = await call("T", "/api/v1/auth/signup", "POST", { role: "teacher", name: "أ. مسح", email: `sw-${RUN}@test.dev`, password: QA_PASS, tenantSlug: `sw-${RUN}`, academyName: "أكاديمية المسح" });
 check("teacher signup", r.status === 200);
 r = await call("T", "/api/v1/courses", "POST", { title: "كورس المسح", price: 100, published: true });
 const courseId = r.json.course?._id;
 const lessonId = r.json.course?.lessons?.[0]?._id;
-r = await call("S", "/api/v1/auth/signup", "POST", { role: "student", name: "طالب", email: `sws-${RUN}@test.dev`, password: "pass1234", tenantSlug: `sw-${RUN}` });
+r = await call("S", "/api/v1/auth/signup", "POST", { role: "student", name: "طالب", email: `sws-${RUN}@test.dev`, password: QA_PASS, tenantSlug: `sw-${RUN}` });
 const studentId = r.json.studentId;
 
 const cases = [

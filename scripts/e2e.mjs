@@ -1,3 +1,6 @@
+
+// باسورد حسابات الاختبار من البيئة — مش في الريبو
+const QA_PASS = process.env.QA_PASSWORD || "set-me-in-env";
 const BASE = process.env.BASE || "http://localhost:4120";
 const jars = { T: "", S: "", P: "", X: "", A: "" };
 const RUN = Math.random().toString(36).slice(2, 7);
@@ -13,7 +16,7 @@ async function call(jar, path, method = "GET", body) {
 let pass = 0, fail = 0;
 const check = (n, c, d = "") => { c ? pass++ : fail++; console.log(`${c ? "PASS" : "FAIL"}  ${n}${d ? "  [" + d + "]" : ""}`); };
 
-let r = await call("T", "/api/v1/auth/signup", "POST", { role: "teacher", name: "أ. محمود", email: `t1-${RUN}@test.dev`, password: "pass1234", tenantSlug: `t1-${RUN}`, academyName: "أكاديمية الفيزياء" });
+let r = await call("T", "/api/v1/auth/signup", "POST", { role: "teacher", name: "أ. محمود", email: `t1-${RUN}@test.dev`, password: QA_PASS, tenantSlug: `t1-${RUN}`, academyName: "أكاديمية الفيزياء" });
 check("signup teacher", r.status === 200);
 r = await call("T", "/api/v1/courses", "POST", { title: "الفيزياء الحديثة", price: 450, published: true });
 const courseId = r.json.course?._id;
@@ -34,7 +37,7 @@ const examId = r.json.exam._id;
 r = await call("T", `/api/v1/exams/${examId}/publish`, "POST", {});
 check("exam on lesson, published", r.status === 200 && r.json.exam.published === true);
 
-r = await call("S", "/api/v1/auth/signup", "POST", { role: "student", name: "يوسف", email: `s1-${RUN}@test.dev`, password: "pass1234", tenantSlug: `t1-${RUN}` });
+r = await call("S", "/api/v1/auth/signup", "POST", { role: "student", name: "يوسف", email: `s1-${RUN}@test.dev`, password: QA_PASS, tenantSlug: `t1-${RUN}` });
 const studentId = r.json.studentId;
 globalThis.__sid = studentId;
 check("signup student", r.status === 200 && !!studentId);
@@ -62,7 +65,7 @@ check("revenue from payments", (r.json.revenue ?? 0) === 450, `revenue=${r.json.
 r = await call("T", "/api/v1/parents/code", "POST", { studentId });
 const code = r.json.code;
 check("teacher issues parent code", r.status === 200 && !!code, code);
-r = await call("P", "/api/v1/auth/signup", "POST", { role: "parent", name: "أحمد محمد", email: `p1-${RUN}@test.dev`, password: "pass1234", tenantSlug: `t1-${RUN}`, code });
+r = await call("P", "/api/v1/auth/signup", "POST", { role: "parent", name: "أحمد محمد", email: `p1-${RUN}@test.dev`, password: QA_PASS, tenantSlug: `t1-${RUN}`, code });
 check("parent signs up with code", r.status === 200);
 r = await call("P", "/api/v1/parents/children");
 check("parent sees child + attempt", r.status === 200 && r.json.children?.length === 1 && r.json.attempts?.length === 1,
@@ -164,7 +167,7 @@ const payoutId = r.json.payout?._id;
 check("payout request accepted", r.status === 201 && r.json.available === walletBalance - 100, `available=${r.json.available}`);
 r = await call("T", "/api/v1/wallet/payout", "POST", { amount: 10000 });
 check("over-balance payout refused", r.status === 409 && r.json.error === "INSUFFICIENT_BALANCE");
-r = await call("A", "/api/v1/auth/signup", "POST", { role: "platform_admin", name: "Admin", email: `admin-${RUN}@test.dev`, password: "pass1234", setupKey: process.env.ADMIN_SETUP_KEY || "test-admin-key" });
+r = await call("A", "/api/v1/auth/signup", "POST", { role: "platform_admin", name: "Admin", email: `admin-${RUN}@test.dev`, password: QA_PASS, setupKey: process.env.ADMIN_SETUP_KEY || "set-me-in-env" });
 check("admin session (bootstrap or login)", r.status === 200, String(r.status));
 r = await call("A", "/api/v1/admin/payouts");
 check("admin sees payout queue", r.json.payouts?.length >= 1, JSON.stringify(r.json).slice(0,150));
@@ -237,8 +240,8 @@ r = await call("S", `/api/v1/lessons/${lessonId}/checkpoint-answer`, "POST", { a
 check("wrong answer rewinds", r.json.correct === false && r.json.rewindToSec === 275, `rewind=${r.json.rewindToSec}`);
 r = await call("S", `/api/v1/lessons/${lessonId}/checkpoint-answer`, "POST", { atSec: 300, choice: 0 });
 check("right answer continues", r.json.correct === true && r.json.rewindToSec === null);
-await call("S", "/api/v1/auth/login", "POST", { email: `s1-${RUN}@test.dev`, password: "pass1234", tenantSlug: `t1-${RUN}` });
-await call("S", "/api/v1/auth/login", "POST", { email: `s1-${RUN}@test.dev`, password: "pass1234", tenantSlug: `t1-${RUN}` });
+await call("S", "/api/v1/auth/login", "POST", { email: `s1-${RUN}@test.dev`, password: QA_PASS, tenantSlug: `t1-${RUN}` });
+await call("S", "/api/v1/auth/login", "POST", { email: `s1-${RUN}@test.dev`, password: QA_PASS, tenantSlug: `t1-${RUN}` });
 r = await call("S", "/api/v1/sessions");
 check("session cap enforced (oldest revoked)", r.json.sessions?.length >= 2 && r.json.sessions.some((x) => x.revoked), `sessions=${r.json.sessions?.length}`);
 
@@ -251,7 +254,7 @@ r = await call("T", `/api/v1/public/courses/${courseId}`);
 check("public course landing data", r.status === 200 && r.json.course?.chapters?.length === 1, `chapters=${r.json.course?.chapters?.length}`);
 
 // عزل: مستأجر تاني
-const other = await call("X", "/api/v1/auth/signup", "POST", { role: "teacher", name: "أ. سامي", email: `t2-${RUN}@test.dev`, password: "pass1234", tenantSlug: `t2-${RUN}` });
+const other = await call("X", "/api/v1/auth/signup", "POST", { role: "teacher", name: "أ. سامي", email: `t2-${RUN}@test.dev`, password: QA_PASS, tenantSlug: `t2-${RUN}` });
 r = await call("X", `/api/v1/courses/${courseId}`);
 check("other tenant cannot read course by id", r.status === 404, r.json.error);
 r = await call("X", "/api/v1/tutor/ask", "POST", { lessonId, question: "إيه هو نموذج بور؟" });

@@ -1,3 +1,6 @@
+
+// باسورد حسابات الاختبار من البيئة — مش في الريبو
+const QA_PASS = process.env.QA_PASSWORD || "set-me-in-env";
 const BASE = "http://localhost:4150";
 const jars = { T: "", S: "", P: "" };
 const RUN = Math.random().toString(36).slice(2, 7);
@@ -9,11 +12,11 @@ async function call(jar, path, method = "GET", body) {
 let pass = 0, fail = 0;
 const check = (n, c, d = "") => { c ? pass++ : fail++; console.log(`${c ? "PASS" : "FAIL"}  ${n}${d ? "  [" + d + "]" : ""}`); };
 
-let r = await call("T", "/api/v1/auth/signup", "POST", { role: "teacher", name: "أ. QA", email: `qt-${RUN}@test.dev`, password: "pass1234", tenantSlug: `qt-${RUN}`, academyName: "أكاديمية QA" });
+let r = await call("T", "/api/v1/auth/signup", "POST", { role: "teacher", name: "أ. QA", email: `qt-${RUN}@test.dev`, password: QA_PASS, tenantSlug: `qt-${RUN}`, academyName: "أكاديمية QA" });
 check("teacher signup", r.status === 200);
 const tenantId = r.json.tenantId;
 // الأدمن بيشغّل الميزات عشان نختبر الهاندلر نفسه مش بوابة الميزة
-r = await call("A", "/api/v1/auth/signup", "POST", { role: "platform_admin", name: "Admin", email: `qa-admin-${RUN}@test.dev`, password: "pass1234", setupKey: process.env.ADMIN_SETUP_KEY || "test-admin-key" });
+r = await call("A", "/api/v1/auth/signup", "POST", { role: "platform_admin", name: "Admin", email: `qa-admin-${RUN}@test.dev`, password: QA_PASS, setupKey: process.env.ADMIN_SETUP_KEY || "set-me-in-env" });
 check("admin signup", r.status === 200, String(r.status));
 for (const f of ["coupons", "contests"]) {
   const fr = await call("A", "/api/v1/admin/features", "PATCH", { featureId: f, enabled: true, scope: "tenant", tenantId });
@@ -22,7 +25,7 @@ for (const f of ["coupons", "contests"]) {
 r = await call("T", "/api/v1/coupons", "POST", { code: `Q${RUN}`, type: "percent", value: 10 });
 check("teacher creates coupon", r.status === 201, String(r.status));
 
-r = await call("S", "/api/v1/auth/signup", "POST", { role: "student", name: "طالب", email: `qs-${RUN}@test.dev`, password: "pass1234", tenantSlug: `qt-${RUN}` });
+r = await call("S", "/api/v1/auth/signup", "POST", { role: "student", name: "طالب", email: `qs-${RUN}@test.dev`, password: QA_PASS, tenantSlug: `qt-${RUN}` });
 check("student signup", r.status === 200);
 r = await call("S", "/api/v1/coupons");
 check("student cannot read coupons (403)", r.status === 403, String(r.status));
