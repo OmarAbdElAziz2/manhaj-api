@@ -43,6 +43,30 @@ export async function listContests(ctx: Ctx) {
   });
 }
 
+/** توحيد شكل أسئلة المسابقة: بيقبل الشكل اللي الـUI بيبعته (`q`/`options`/`correct`)
+ * وأي شكل صحيح تاني من ناحية العقد (`text`/`choices`/`answer`، أو خيارات بأوبجكت فيه `correct: true`).
+ * النص نفسه بيانات — بيتاخد زي ما هو. */
+function normalizeContestQuestions(input: any): { q: string; options: string[]; correct: number; points: number }[] {
+  const list: any[] = Array.isArray(input) ? input : [];
+  return list.map((q: any) => {
+    if (typeof q === "string") return { q: q.trim(), options: [], correct: 0, points: 1 };
+    const text = String(q?.q ?? q?.text ?? q?.question ?? "").trim();
+    const rawOpts = q?.options ?? q?.choices ?? q?.answers ?? [];
+    const opts: any[] = Array.isArray(rawOpts) ? rawOpts : [];
+    const options = opts.map((o: any) =>
+      typeof o === "string" ? o : String(o?.text ?? o?.label ?? o?.value ?? o?.option ?? "")
+    );
+    // لو مفيش فهرس صح صريح، نشوف خيار معلّم بـcorrect: true
+    const flagged = opts.findIndex((o: any) => o && typeof o === "object" && (o.correct === true || o.isCorrect === true));
+    const rawCorrect = q?.correct ?? q?.answer ?? q?.correctIndex ?? q?.correctAnswer;
+    const correct = Number.isFinite(Number(rawCorrect)) && rawCorrect !== undefined && rawCorrect !== null
+      ? Math.max(0, Math.min(options.length - 1, Number(rawCorrect)))
+      : (flagged >= 0 ? flagged : 0);
+    const points = Math.max(0, Math.min(100, Number(q?.points ?? q?.marks ?? 1) || 1));
+    return { q: text, options, correct, points };
+  }).filter((q) => q.q && q.options.length >= 2);
+}
+
 /** إنشاء مسابقة (مدرس) */
 export async function createContest(ctx: Ctx) {
   return inTenant(ctx, async () => {
@@ -60,12 +84,7 @@ export async function createContest(ctx: Ctx) {
         return err("INVALID_TIME_RANGE", 400, { fields: { endsAt: "النهاية لازم تكون بعد البداية." }, hint: "وقت نهاية المسابقة قبل بدايتها." });
       }
     }
-    const qs = (b.questions ?? []).map((q: any) => ({
-      q: String(q.q ?? "").trim(),
-      options: (q.options ?? []).map((o: any) => String(o)),
-      correct: Math.max(0, Math.min((q.options ?? []).length - 1, Number(q.correct) || 0)),
-      points: Math.max(0, Math.min(100, Number(q.points) || 1)),
-    })).filter((q: any) => q.q && q.options.length >= 2);
+    const qs = normalizeContestQuestions(b.questions);
     if (!qs.length) return err("QUESTIONS_REQUIRED", 400);
     const dupC: any = await (M.Contest as any).findOne({
       title: String(b.title).trim(), createdAt: { $gte: new Date(Date.now() - 60000) },
@@ -215,12 +234,7 @@ export async function updateContest(ctx: Ctx, id: string) {
     if (b.durationMin !== undefined) c.durationMin = Math.min(180, Math.max(1, Number(b.durationMin) || 30));
     if (b.published !== undefined) c.published = !!b.published;
     if (Array.isArray(b.questions)) {
-      const qs = b.questions.map((q: any) => ({
-        q: String(q.q ?? "").trim(),
-        options: (q.options ?? []).map((o: any) => String(o)),
-        correct: Number(q.correct) || 0,
-        points: Number(q.points) || 1,
-      })).filter((q: any) => q.q && q.options.length >= 2);
+      const qs = normalizeContestQuestions(b.questions);
       if (!qs.length) return err("QUESTIONS_REQUIRED", 400);
       c.questions = qs;
     }

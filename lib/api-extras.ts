@@ -82,6 +82,28 @@ export async function submitAssignment(ctx: Ctx, id: string) {
   });
 }
 
+/** تسليمات واجب واحد للمدرس صاحبه — GET /assignments/:id/submissions */
+export async function assignmentSubmissions(ctx: Ctx, id: string) {
+  return inTenant(ctx, async () => {
+    if (!needRole(ctx, "teacher", "platform_admin")) return err("FORBIDDEN", 403);
+    if (!isId(id)) return err("NOT_FOUND", 404);
+    const a: any = await M.Assignment.findById(id).lean();
+    if (!a) return err("NOT_FOUND", 404);
+    const subs: any[] = await M.Submission.find({ assignmentId: id }).lean() as any[];
+    const students: any[] = await M.Student.find({ _id: { $in: subs.map((s) => s.studentId).filter(Boolean) } })
+      .select("name grade").lean() as any[];
+    return ok({
+      assignment: { id: String(a._id), title: a.title, dueAt: a.dueAt ?? null, maxMark: a.maxMark ?? 10 },
+      submissions: subs.map((s) => ({
+        id: String(s._id), assignmentId: String(s.assignmentId), studentId: String(s.studentId),
+        images: s.images ?? [], submittedAt: s.submittedAt ?? null, late: !!s.late,
+        status: s.status ?? "pending", mark: s.mark ?? null, comment: s.comment ?? "", gradedAt: s.gradedAt ?? null,
+      })),
+      students: students.map((s) => ({ id: String(s._id), name: s.name, grade: s.grade ?? "" })),
+    });
+  });
+}
+
 export async function gradeSubmission(ctx: Ctx, id: string) {
   return inTenant(ctx, async () => {
     if (!needRole(ctx, "teacher")) return err("FORBIDDEN", 403);
