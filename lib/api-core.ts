@@ -5,6 +5,7 @@ import { runAs, currentCtx, type TenantCtx } from "./tenant";
 import { hashPassword, verifyPassword, signSession, sessionFromCookies, setSessionCookie, clearSessionCookie, readSession } from "./auth";
 import { connect } from "./db";
 import { planLimitsFor, limitMessage } from "./features";
+import { invoiceTitleEn } from "./text-en";
 
 export type Ctx = { body: any; params: string[]; query: URLSearchParams; user?: TenantCtx; tenantId?: string, method?: string };
 export const ok = (data: any, status = 200) => Response.json({ ok: true, ...data }, { status });
@@ -607,17 +608,22 @@ async function reflectRefunds(rows: any[]) {
   });
 }
 
+/** عنوان الفاتورة بالإنجليزي جنب العربي — خريطة وقت القراءة، والويب بيختار حسب اللغة */
+function withTitleEn(rows: any[]) {
+  return rows.map((r) => ({ ...r, titleEn: invoiceTitleEn(r.title) }));
+}
+
 /** فواتير المستخدم: الطالب بيشوف فواتيره، المدرس بيشوف فواتير أكاديميته */
 export async function listInvoices(ctx: Ctx) {
   return inTenant(ctx, async () => {
     const u = ctx.user!;
     if (u.role === "teacher" || u.role === "platform_admin") {
       const list = await M.Invoice.find({}).sort({ createdAt: -1 }).limit(100).lean();
-      return ok({ invoices: await reflectRefunds(list) });
+      return ok({ invoices: withTitleEn(await reflectRefunds(list)) });
     }
     const sids = await myStudentIds(u);
     const list = sids.length ? await M.Invoice.find({ studentId: { $in: sids } }).sort({ createdAt: -1 }).lean() : [];
-    return ok({ invoices: await reflectRefunds(list) });
+    return ok({ invoices: withTitleEn(await reflectRefunds(list)) });
   });
 }
 

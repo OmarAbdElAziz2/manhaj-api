@@ -70,7 +70,7 @@ export async function directory(ctx: Ctx) {
         verified: !!t.verified,
         rating: t.rating || 0,
         courses: myCourses.length,
-        freeLessons: myCourses.reduce((n, c) => n + (c.lessons || []).filter((l: any) => l.free).length, 0),
+        freeLessons: myCourses.reduce((n, c) => n + (c.lessons || []).filter((l: any) => l.published === true && l.free).length, 0),
         students: students.filter((s) => String(s.tenantId) === tid).length,
         sample: myCourses.slice(0, 3).map((c) => ({ id: String(c._id), title: c.title, price: c.price })),
       };

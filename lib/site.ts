@@ -253,7 +253,8 @@ export async function loadPublicSite(slug: string): Promise<PublicSite | null> {
       site: live ? published : { ...site, sections: site.sections },
       courses: courses.map((c) => ({
         id: String(c._id), title: c.title, subtitle: c.subtitle, price: c.price, grade: c.grade, subject: c.subject,
-        lessons: (c.lessons || []).length, freeLessons: (c.lessons || []).filter((l: any) => l.free).length,
+        lessons: (c.lessons || []).filter((l: any) => l.published === true).length,
+        freeLessons: (c.lessons || []).filter((l: any) => l.published === true && l.free).length,
         discountPercent: c.discountPercent || 0, cover: c.cover || "", outcomes: (c.outcomes || []).slice(0, 3),
       })),
       teacher: teacher ? { name: teacher.name, bio: teacher.bio } : null,
