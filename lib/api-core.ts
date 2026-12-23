@@ -760,6 +760,19 @@ export async function updateMyProfile(ctx: Ctx) {
     }
     await user.save();
 
+    // أمن: أي تغيير باسورد بيلغي كل الجلسات التانية أوتوماتيك.
+    // الجلسة اللي عملت التغيير بس هي اللي تفضل شغالة — أي توكن قديم (حتى لو مسروق) بيبقى ولا حاجة.
+    let revokedSessions = 0;
+    if (passwordChanged) {
+      const current = sessionFromCookies();
+      const keep = current && String(current.uid) === String(u.userId) ? current.jti : undefined;
+      const q: any = { userId: u.userId, revokedAt: null };
+      if (keep) q.jti = { $ne: keep };
+      const res: any = await (M.Session as any).updateMany(q, { $set: { revokedAt: new Date() } });
+      cacheForUser(String(u.userId));
+      revokedSessions = res?.modifiedCount ?? 0;
+    }
+
     // الطالب: نحدّث سجل الطالب كمان (الاسم والصف) عشان التقارير والجداول
     let grade: string | undefined;
     if (user.studentId) {
@@ -773,7 +786,7 @@ export async function updateMyProfile(ctx: Ctx) {
       }
     }
     return ok({
-      updated: true, passwordChanged,
+      updated: true, passwordChanged, revokedSessions,
       profile: { id: String(user._id), name: user.name || "", phone: user.phone || "", grade: grade || "", role: user.role },
     });
   });
