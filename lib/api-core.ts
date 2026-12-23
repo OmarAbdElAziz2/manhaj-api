@@ -868,6 +868,8 @@ export async function cleanupTestData(ctx: Ctx) {
 
 /** كل بيانات صفحة «حسابي» في طلب واحد — بدل ٤ طلبات متوازية */
 export async function meOverview(ctx: Ctx) {
+  // بتتنادى بره inTenant: من غير سياق مستخدم (توكن غلط أو جلسة ملغية) لازم 401 مش 500
+  if (!ctx.user) return err("UNAUTHENTICATED", 401);
   const grab = async (fn: (c: Ctx) => Promise<Response>) => {
     try { const r = await fn(ctx); return await r.json().catch(() => ({})); } catch { return {}; }
   };
