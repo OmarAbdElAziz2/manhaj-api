@@ -58,14 +58,16 @@ curl https://<project>.vercel.app/api/v1/selftest/isolation # 12/12
 - الفيديوهات مش على Vercel: استخدم R2/S3 مجاني الحد (Cloudflare R2: 10GB مجانًا).
 
 ## 7) الاختبارات (بتشتغل محليًا من غير أي حساب)
+
+> **الأسرار مش في الريبو.** حط الباسورد في `QA_PASSWORD` (وباسورد البذر في `SEED_PASSWORD`) قبل ما تشغّل السكريبتات.
 ```bash
 npx tsc lib/tenant.ts lib/models.ts lib/db.ts --outDir dist --module commonjs --target ES2022 --esModuleInterop --skipLibCheck --moduleResolution node
 npm run test              # 12 فحص عزل مستأجرين (بيقرأ من dist، فالمهمة اللي فوق لازم تتشغل الأول)
 node scripts/e2e.mjs      # 73 فحص end-to-end (يحتاج سيرفر شغال على 4120 أو BASE=...)
-node scripts/seed.mjs     # بيانات مستأجرين كاملين — كل الحسابات بباسورد pass1234
+node scripts/seed.mjs     # بيانات مستأجرين كاملين — كل الحسابات بباسورد SEED_PASSWORD من البيئة
 ```
 نفس فحوص العزل متاحة على السيرفر نفسه: `GET /api/v1/selftest/isolation` (لازم ترجع 12/12).
-حسابات الديمو بعد `seed`: `teacher@mahmoud.test` و `teacher@elite.test` (باسورد `pass1234`، و`tenantSlug` = `mahmoud` أو `elite`).
+حسابات الديمو بعد `seed`: `teacher@mahmoud.test` و `teacher@elite.test` (الباسورد من `SEED_PASSWORD`، و`tenantSlug` = `mahmoud` أو `elite`).
 كل الاختبارات بتستخدم MongoDB في الذاكرة — مفيش أي اعتماد على خدمة خارجية.
 
 ## 8) قبل الإطلاق التجاري
