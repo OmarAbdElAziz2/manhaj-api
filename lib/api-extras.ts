@@ -68,6 +68,9 @@ export async function createAssignment(ctx: Ctx) {
 
 /** الطالب يرفع صور ورقته — التأخير بيتحسب من الموعد */
 export async function submitAssignment(ctx: Ctx, id: string) {
+  // GET = المدرس صاحب الواجب بيشوف تسليمات الواجب ده، POST = الطالب بيرفع ورقته، أي ميثود تانية 405
+  if (ctx.method === "GET") return assignmentSubmissions(ctx, id);
+  if (ctx.method !== "POST") return err("METHOD_NOT_ALLOWED", 405);
   return inTenant(ctx, async () => {
     if (!needRole(ctx, "student")) return err("FORBIDDEN", 403);
     const a = await M.Assignment.findById(id);
